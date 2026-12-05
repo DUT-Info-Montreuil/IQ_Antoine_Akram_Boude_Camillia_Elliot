@@ -2,7 +2,7 @@
 
 Ce que contient le front d'IQ (`packages/web`), comment il est organisé, et ce qui reste branché sur des simulations en attendant le back. Pour le contexte du projet, voir `context.md`. Pour les règles de travail, voir `CLAUDE.md`.
 
-> État au 25/11/2026 (fin du sprint 1). Le code IQ est sur les branches `feat-front/*`, pas encore fusionnées dans `dev`. Voir la section 9.
+> État au 05/12/2026 (sprint 2). Tout le code du sprint 1 est fusionné dans `dev`. Le front appelle le vrai back par défaut (`VITE_API_MOCK=true` repasse sur le mock). Voir les sections 9 et 12.
 
 ## 1. Vue d'ensemble
 
@@ -144,17 +144,14 @@ Limites actuelles :
 | `features/manager/components/configurations/index.tsx` | Bouton « Mes cours » dans l'écran de configuration Razzia |
 | `pages/party/manager/$gameId.tsx` | Statut `SHOW_ROOM` → salle d'attente IQ ; contexte de séance lu dans l'URL (`validateSearch`) |
 | `index.css`, `vite-env.d.ts` | Tokens de couleur `iq-*` ; variables `VITE_API_MOCK`, `VITE_PDF_TAILLE_MAX_MO` |
+| `features/game/components/GameWrapper.tsx` | Prop `nextLabel` : libellé du bouton « suivant » (SCRUM-31) |
+| `pages/party/$gameId.tsx` | Écran « Temps écoulé » à la clôture d'une question, avant le résultat (SCRUM-31) |
 
 Les fichiers de la story QCM d'Antoine (`features/quizz/**`, `features/questions/**`, `common/src/validators/quizz.ts`) ne sont pas modifiés.
 
 ## 9. Branches et état par story
 
-À fusionner dans `dev` **dans cet ordre** (chaque branche part de la précédente) :
-
-1. `docs/maquettes-conception` : maquettes et dossier de conception.
-2. `feat-front/importer-support-pdf` : E2, import, E3 (déroulé), charte.
-3. `feat-front/ouvrir-quiz` : présentation, salle d'attente E5.
-4. `feat-front/inserer-quiz-cours` : E4, quiz dans le déroulé, quiz ouverts depuis la présentation.
+Les branches front du sprint 1 sont fusionnées dans `dev`. Restent à part : `docs/maquettes-conception` (maquettes et dossier de conception) et `fix/importer-support-pdf` (fiabilisation de l'import).
 
 | Story | Front | Back attendu |
 |---|---|---|
@@ -166,6 +163,7 @@ Les fichiers de la story QCM d'Antoine (`features/quizz/**`, `features/questions
 | SCRUM-17 Modifier, déplacer, supprimer un quiz | ✅ SCRUM-75 | SCRUM-80 |
 | SCRUM-22 Présenter le cours | ✅ SCRUM-76 | SCRUM-81 |
 | SCRUM-24 Ouvrir un quiz | ✅ SCRUM-65 | SCRUM-64 |
+| SCRUM-31 Clôturer une question | ✅ SCRUM-104 (section 12) | déjà couvert par `manager:advance` |
 
 Sur Jira, les étiquettes `front-fait`, `front-en-cours` et `attente-back` permettent de filtrer ces stories.
 
@@ -182,13 +180,21 @@ node_modules/.bin/oxfmt  <fichiers modifiés>
 
 - **Tests unitaires** : `features/cours/test/validation.test.ts` (import) et `features/quiz/test/validation.test.ts` (règles des 3 types, options, barème, réponse libre).
 - **Parcours dans le navigateur** : importer un PDF, insérer un quiz, présenter, ouvrir le quiz, puis rejoindre depuis une autre session avec `http://localhost:3000/?pin=<code>`.
-- **Quiz de démonstration Razzia** : `config/quizz/example.json` est refusé par le validateur QCM de SCRUM-13. Ce n'est pas bloquant pour les quiz IQ, qui sont convertis au bon format.
-- **Test des traductions** : il exige chaque clé dans les 9 langues. Le seul échec connu (`quizz:question.answerPoints`) vient de SCRUM-13.
+- **Test des traductions** : il exige chaque clé dans les 9 langues.
 
 ## 11. Prochaines étapes côté front
 
 - Brancher chaque écran sur le vrai back dès qu'il est livré (`VITE_API_MOCK=false`), puis retirer les ajouts de contrat non retenus.
 - Écran E1 de connexion (CU 1.1) : possible en mock dès maintenant, à brancher sur le LDAP plus tard.
 - Écrans étudiant S0 à S4 (rejoindre, attendre, répondre) et habillage IQ des écrans de partie (question en cours, résultats, classement E6).
-- Glisser-déposer des quiz dans le déroulé (`PUT /api/cours/{id}/deroule`), mise à jour du PDF (CU 1.4), page de classement (SCRUM-18).
+- Mise à jour du PDF (CU 1.4), page de classement (SCRUM-18).
 - Harmoniser avec Antoine la saisie QCM de E4 et son éditeur Razzia (SCRUM-13).
+
+## 12. Clôturer une question (SCRUM-31, CU 2.1)
+
+Branche `feat-front/cloturer-question`. Le back n'a rien à changer : pendant une question, `manager:advance` coupe le minuteur du serveur, passe le `lancement` en `CLOSE` (les réponses tardives sont refusées avec `errors:reponse.tempsEcoule`) et envoie les résultats.
+
+- **Enseignant (E5)** : dans une séance (`?seance=` dans l'URL de la partie), le bouton « Passer » de la question en cours s'appelle **« Clore la question maintenant »** (`manager:seance.cloreQuestion`, prop `nextLabel` de `GameWrapper`). Il reste en haut à droite : l'habillage complet de E5 selon la maquette relève de SCRUM-27.
+- **Étudiant (S3)** : le serveur n'envoie pas d'événement « question close » ; il envoie directement le résultat (`SHOW_RESULT`). Dans `pages/party/$gameId.tsx`, si ce statut arrive alors que l'étudiant est encore sur la question (il n'a pas répondu), la page affiche d'abord l'écran d'attente Razzia avec « Temps écoulé : la question est close » (`game:questionClose`) pendant 2 s (`DELAI_CLOTURE_MS`), puis le résultat. Les propositions disparaissent donc dès la clôture. Un statut reçu pendant ces 2 s remplace le statut différé ; une reconnexion annule le délai (l'état du serveur fait foi). Un étudiant qui a déjà répondu passe directement de « Merci, c'est noté » au résultat. Une réponse refusée pour retard reste signalée par un toast.
+- **Vérifié** dans Edge (Playwright, enseignant et étudiant dans deux contextes) : l'écran « Temps écoulé » s'affiche après une clôture par l'enseignant comme à la fin du temps, puis le résultat.
+- **Limite côté back** : le minuteur ne vérifie l'arrêt qu'à chaque seconde (`cooldown-timer.ts`), donc la clôture anticipée prend jusqu'à 1 s.

@@ -162,6 +162,12 @@ const ManagerGamePage = () => {
       onNext={handleSkip}
       onBack={status.name === STATUS.SHOW_ROOM ? handleBack : undefined}
       manager
+      // IQ (SCRUM-31) : en séance, « Passer » clôt la question pour tous (manager:advance).
+      nextLabel={
+        contexte.seance && status.name === STATUS.SELECT_ANSWER
+          ? "manager:seance.cloreQuestion"
+          : undefined
+      }
     >
       {CurrentComponent && <CurrentComponent data={status.data as never} />}
     </GameWrapper>
