@@ -132,7 +132,8 @@
     "avecLeCode": "with the code",
     "lancerQuestion": "Start question {{numero}}",
     "etapeDuDeroule": "Step {{etape}} / {{total}} of the outline",
-    "questionsIgnorees": "{{nb}} matching or free-answer question(s) will be skipped: the session engine only plays MCQs for now."
+    "questionsIgnorees": "{{nb}} matching or free-answer question(s) will be skipped: the session engine only plays MCQs for now.",
+    "cloreQuestion": "Close the question now"
   },
   "quiz": {
     "quiz": "Quiz",

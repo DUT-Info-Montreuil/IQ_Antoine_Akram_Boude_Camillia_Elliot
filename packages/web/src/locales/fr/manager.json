@@ -129,7 +129,8 @@
     "avecLeCode": "avec le code",
     "lancerQuestion": "Lancer la question {{numero}}",
     "etapeDuDeroule": "Étape {{etape}} / {{total}} du déroulé",
-    "questionsIgnorees": "{{nb}} question(s) « points à relier » ou « réponse libre » ne seront pas jouées : le moteur de séance ne gère encore que les QCM."
+    "questionsIgnorees": "{{nb}} question(s) « points à relier » ou « réponse libre » ne seront pas jouées : le moteur de séance ne gère encore que les QCM.",
+    "cloreQuestion": "Clore la question maintenant"
   },
   "quiz": {
     "quiz": "Quiz",

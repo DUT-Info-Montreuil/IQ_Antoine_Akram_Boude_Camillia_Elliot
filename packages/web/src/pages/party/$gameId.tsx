@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 import { EVENTS } from "@razzia/common/constants"
-import { STATUS } from "@razzia/common/types/game/status"
+import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
 import GameWrapper from "@razzia/web/features/game/components/GameWrapper"
 import {
   socketClient,
@@ -17,7 +17,12 @@ import {
   GAME_STATE_COMPONENTS,
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
-import { createStatus } from "@razzia/web/features/game/utils/createStatus"
+import {
+  createStatus,
+  type Status,
+} from "@razzia/web/features/game/utils/createStatus"
+
+const DELAI_CLOTURE_MS = 2000
 
 const PlayerGamePage = () => {
   const navigate = useNavigate()
@@ -27,6 +32,8 @@ const PlayerGamePage = () => {
   const { setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const syncedRef = useRef(false)
+  const statutDiffere = useRef<Status<StatusDataMap> | null>(null)
+  const minuteurCloture = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useSocketConnection()
 
@@ -87,6 +94,9 @@ const PlayerGamePage = () => {
       player,
       currentQuestion,
     }) => {
+      // L'état du serveur fait foi : on oublie un statut différé par la clôture.
+      clearTimeout(minuteurCloture.current)
+      statutDiffere.current = null
       updatePlayer({
         gameId: reconnectGameId,
         gameMode,
@@ -97,10 +107,41 @@ const PlayerGamePage = () => {
     },
   )
 
+  // IQ (SCRUM-31) : à la clôture (fin du temps ou clôture par l'enseignant),
+  // le serveur envoie directement le résultat. Un étudiant encore sur la
+  // question voit d'abord « Temps écoulé », puis le statut suivant.
+  useEffect(() => () => clearTimeout(minuteurCloture.current), [])
+
   useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
-    if (name in GAME_STATE_COMPONENTS) {
-      updatePlayer({ status: createStatus(name, data) })
+    if (!(name in GAME_STATE_COMPONENTS)) {
+      return
     }
+
+    const statut: Status<StatusDataMap> = createStatus(name, data)
+
+    if (statutDiffere.current) {
+      statutDiffere.current = statut
+
+      return
+    }
+
+    const surLaQuestion =
+      usePlayerStore.getState().status?.name === STATUS.SELECT_ANSWER
+
+    if (surLaQuestion && name !== STATUS.SELECT_ANSWER) {
+      statutDiffere.current = statut
+      updatePlayer({
+        status: createStatus(STATUS.WAIT, { text: "game:questionClose" }),
+      })
+      minuteurCloture.current = setTimeout(() => {
+        updatePlayer({ status: statutDiffere.current })
+        statutDiffere.current = null
+      }, DELAI_CLOTURE_MS)
+
+      return
+    }
+
+    updatePlayer({ status: statut })
   })
 
   useEvent(EVENTS.GAME.RESET, (message) => {
