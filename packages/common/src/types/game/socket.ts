@@ -9,6 +9,7 @@ import type {
   GameSettings,
   GameUpdateQuestion,
   Player,
+  QuestionClose,
   QuizzMode,
 } from "@razzia/common/types/game"
 import type { Status, StatusDataMap } from "@razzia/common/types/game/status"
@@ -57,6 +58,7 @@ export interface ServerToClientEvents {
     total: number
   }) => void
   [EVENTS.GAME.PLAYER_ANSWER]: (_count: number) => void
+  [EVENTS.GAME.QUESTION_CLOSED]: (_data: QuestionClose) => void
 
   // Player events
   [EVENTS.PLAYER.SUCCESS_RECONNECT]: (_data: {

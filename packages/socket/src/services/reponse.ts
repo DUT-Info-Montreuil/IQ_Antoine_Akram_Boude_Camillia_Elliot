@@ -15,6 +15,16 @@ import { seanceDeLaPartie } from "@razzia/socket/services/seance"
 
 type Seance = NonNullable<ReturnType<typeof seanceDeLaPartie>>
 
+type Lancement = NonNullable<Seance["lancement"]>
+
+/** Réponse admise à l'instant de sa réception, avant toute écriture en base. */
+interface ReponseRecue {
+  seance: Seance
+  ouvert: Lancement
+  recuLe: Date
+  indices: number[]
+}
+
 const VIOLATION_UNICITE = "23505"
 
 const estViolationUnicite = (error: unknown, contrainte: string) => {
@@ -96,33 +106,12 @@ const refuser = (socket: Socket, cle: string) => {
   socket.emit(EVENTS.GAME.ERROR_MESSAGE, cle)
 }
 
-/**
- * Remplace `game.selectAnswer` dans le gestionnaire Razzia : une partie de séance
- * passe par le barème IQ et la base, une partie Razzia classique reste inchangée.
- */
-export const repondre = async (
+/** Contrôles 3b à 3d, écriture en base, puis accusé de réception du moteur. */
+const enregistrer = async (
   game: Game,
   socket: Socket,
-  indices: number[],
+  { seance, ouvert, recuLe, indices }: ReponseRecue,
 ) => {
-  const seance = seanceDeLaPartie(game.gameId)
-
-  if (!seance) {
-    game.selectAnswer(socket, indices)
-
-    return
-  }
-
-  const recuLe = new Date()
-  const ouvert = seance.lancement
-
-  // 3a : hors de la fenêtre de réponse, ou après la clôture prévue.
-  if (!ouvert || !game.accepteReponses || recuLe > ouvert.dateCloturePrevue) {
-    refuser(socket, "errors:reponse.tempsEcoule")
-
-    return
-  }
-
   // 3c : seuls les joueurs de la partie, donc de la séance, répondent.
   const joueur = game.players.find((p) => p.id === socket.id)
 
@@ -173,4 +162,49 @@ export const repondre = async (
 
   // Écrite en base : le moteur accuse réception et classe avec les points IQ.
   game.selectAnswer(socket, indices, note.pointsClassement)
+}
+
+/**
+ * Remplace `game.selectAnswer` dans le gestionnaire Razzia : une partie de séance
+ * passe par le barème IQ et la base, une partie Razzia classique reste inchangée.
+ */
+export const repondre = async (
+  game: Game,
+  socket: Socket,
+  indices: number[],
+) => {
+  const seance = seanceDeLaPartie(game.gameId)
+
+  if (!seance) {
+    game.selectAnswer(socket, indices)
+
+    return
+  }
+
+  const recuLe = new Date()
+  const ouvert = seance.lancement
+
+  // 3a : hors de la fenêtre de réponse (question close par l'échéance ou par
+  // l'enseignant, SCRUM-31), ou après la clôture prévue.
+  if (!ouvert || !game.accepteReponses || recuLe > ouvert.dateCloturePrevue) {
+    refuser(socket, "errors:reponse.tempsEcoule")
+
+    return
+  }
+
+  // Admise : la clôture attend la fin de son écriture (SCRUM-31).
+  const traitement = enregistrer(game, socket, {
+    seance,
+    ouvert,
+    recuLe,
+    indices,
+  })
+
+  seance.reponsesEnCours.add(traitement)
+
+  try {
+    await traitement
+  } finally {
+    seance.reponsesEnCours.delete(traitement)
+  }
 }

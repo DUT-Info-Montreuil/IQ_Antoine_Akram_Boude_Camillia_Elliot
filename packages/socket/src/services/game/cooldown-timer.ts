@@ -6,6 +6,8 @@ export class CooldownTimer {
   private readonly io: Server
   private readonly gameId: string
   private active = false
+  // IQ (SCRUM-31) : termine le compte à rebours en cours, sans attendre le tick suivant.
+  private stop: (() => void) | null = null
 
   constructor(io: Server, gameId: string) {
     this.io = io
@@ -19,25 +21,16 @@ export class CooldownTimer {
 
     this.active = true
 
-    if (seconds === NO_TIME_LIMIT) {
-      return new Promise<void>((resolve) => {
-        const interval = setInterval(() => {
-          if (!this.active) {
-            clearInterval(interval)
-            resolve()
-          }
-        }, SECOND_MS)
-      })
-    }
-
     let count = seconds - 1
 
     return new Promise<void>((resolve) => {
       const interval = setInterval(() => {
-        if (!this.active || count <= 0) {
-          this.active = false
-          clearInterval(interval)
-          resolve()
+        if (seconds === NO_TIME_LIMIT) {
+          return
+        }
+
+        if (count <= 0) {
+          this.finish()
 
           return
         }
@@ -45,10 +38,23 @@ export class CooldownTimer {
         this.io.to(this.gameId).emit(EVENTS.GAME.COOLDOWN, count)
         count -= 1
       }, SECOND_MS)
+
+      this.stop = () => {
+        clearInterval(interval)
+        resolve()
+      }
     })
   }
 
   abort() {
-    this.active &&= false
+    this.finish()
+  }
+
+  private finish() {
+    const { stop } = this
+
+    this.active = false
+    this.stop = null
+    stop?.()
   }
 }

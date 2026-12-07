@@ -6,7 +6,11 @@ import type {
   QuizzMode,
 } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
-import { createDefaultGameSettings, EVENTS } from "@razzia/common/constants"
+import {
+  createDefaultGameSettings,
+  EVENTS,
+  RAISONS_CLOTURE,
+} from "@razzia/common/constants"
 import {
   STATUS,
   type Status,
@@ -197,7 +201,7 @@ class Game {
   }
 
   dispose() {
-    this.round.clearAutoAdvance()
+    this.round.stop()
     this.cooldown.abort()
     this.cancelManagerGrace()
   }
@@ -409,6 +413,11 @@ class Game {
 
   advance() {
     this.round.advance()
+  }
+
+  /** IQ (SCRUM-31) : clôture anticipée ; false si aucune question ne prend de réponse. */
+  cloreQuestion(): boolean {
+    return this.round.cloreQuestion(RAISONS_CLOTURE.ENSEIGNANT)
   }
 }
 

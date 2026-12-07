@@ -1,9 +1,10 @@
 import type { SocketHandler } from "@razzia/socket/handlers/types"
-import { EVENTS } from "@razzia/common/constants"
+import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
 import { DomainError } from "@razzia/socket/services/errors"
 import { ouvrirQuiz } from "@razzia/socket/services/seance"
+import { withManagerGame } from "@razzia/socket/utils/game"
 
-/** Événements IQ de la séance (Tableau 35) : manager:openQuiz. */
+/** Événements IQ de la séance (Tableau 35) : manager:openQuiz, manager:closeQuestion. */
 export const seanceSocketHandlers: SocketHandler = ({ socket }) => {
   socket.on(EVENTS.MANAGER.OPEN_QUIZ, (message) => {
     ouvrirQuiz(message, socket.data)
@@ -24,5 +25,23 @@ export const seanceSocketHandlers: SocketHandler = ({ socket }) => {
           "errors:seance.ouvertureImpossible",
         )
       })
+  })
+
+  /**
+   * SCRUM-31 : clôture anticipée de la question en cours. Seul l'enseignant qui
+   * pilote la partie (l'animateur, pour une séance) peut la demander. Tous les
+   * clients reçoivent game:questionClosed, puis le résultat de la question.
+   * Sans question ouverte (déjà close, double clic), la demande ne fait rien.
+   */
+  socket.on(EVENTS.MANAGER.CLOSE_QUESTION, ({ gameId }) => {
+    if (socket.data.role !== SESSION_ROLES.MANAGER) {
+      socket.emit(EVENTS.GAME.ERROR_MESSAGE, "errors:auth.unauthorized")
+
+      return
+    }
+
+    withManagerGame(gameId, socket, (game) => {
+      game.cloreQuestion()
+    })
   })
 }

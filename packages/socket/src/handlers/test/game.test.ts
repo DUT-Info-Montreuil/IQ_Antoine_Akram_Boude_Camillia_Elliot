@@ -1,7 +1,15 @@
 import type { AddressInfo } from "net"
 import { createAdaptorServer } from "@hono/node-server"
 import { io as connect, type Socket as ClientSocket } from "socket.io-client"
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import type { SessionRole } from "@razzia/common/types/auth"
 import type {
   ClientToServerEvents,
@@ -463,6 +471,55 @@ describe("game socket handlers", () => {
       expect(await reset).toBe(message)
     },
   )
+})
+
+describe("closing a question (IQ, SCRUM-31)", () => {
+  const spyClose = (game: Game) => {
+    const spy = vi.spyOn(game, "cloreQuestion")
+    const called = new Promise<void>((resolve) => {
+      spy.mockImplementation(() => {
+        resolve()
+
+        return true
+      })
+    })
+
+    return { spy, called }
+  }
+
+  it("lets the manager of the game close the current question", async () => {
+    const { game, manager } = await createGame()
+    const { spy, called } = spyClose(game)
+
+    manager.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: game.gameId })
+    await called
+
+    expect(spy).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["a player", "alice", SESSION_ROLES.PLAYER],
+    ["another manager", "other", SESSION_ROLES.MANAGER],
+  ] as const)("refuses %s", async (_qui, clientId, role) => {
+    const { game } = await createGame()
+    const close = vi.spyOn(game, "cloreQuestion")
+    const client = await connectAs(clientId, role)
+    const refused = waitFor(client, EVENTS.GAME.ERROR_MESSAGE)
+
+    client.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: game.gameId })
+
+    expect(await refused).toBe("errors:auth.unauthorized")
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it("rejects a request without a game id", async () => {
+    const client = await connectAs("manager", SESSION_ROLES.MANAGER)
+    const refused = waitFor(client, EVENTS.GAME.ERROR_MESSAGE)
+
+    client.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: "" })
+
+    expect(await refused).toBe("errors:invalidRequest")
+  })
 })
 
 describe("socket payload validation", () => {
