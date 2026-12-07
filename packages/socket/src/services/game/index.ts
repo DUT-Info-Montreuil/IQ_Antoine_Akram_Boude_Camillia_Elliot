@@ -200,6 +200,18 @@ class Game {
     return this.playerManager.join(socket, username)
   }
 
+  /**
+   * IQ (CU 2.2) : inscrit un participant de la séance sous son pseudo de séance,
+   * même si le quiz génère des pseudos. Refusé seulement si le quiz est verrouillé.
+   */
+  inscrireParticipant(socket: Socket, pseudo: string): string | null {
+    if (this._locked) {
+      return "errors:game.locked"
+    }
+
+    return this.playerManager.join(socket, pseudo)
+  }
+
   dispose() {
     this.round.stop()
     this.cooldown.abort()

@@ -69,6 +69,12 @@ export interface ServerToClientEvents {
     currentQuestion: GameUpdateQuestion | null
   }) => void
   [EVENTS.PLAYER.UPDATE_LEADERBOARD]: (_data: { leaderboard: Player[] }) => void
+  /** IQ (CU 2.2) : inscrit à la séance ; il rejoindra le prochain quiz ouvert. */
+  [EVENTS.PLAYER.SEANCE_JOINED]: (_data: {
+    idSeance: number
+    pseudo: string
+    titreCours: string
+  }) => void
 
   // Manager events
   [EVENTS.MANAGER.SUCCESS_RECONNECT]: (_data: {

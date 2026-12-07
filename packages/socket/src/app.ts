@@ -40,7 +40,7 @@ app.onError((error, c) => {
       console.error("API error:", error)
     }
 
-    return c.json({ error: error.key }, error.status)
+    return c.json({ ...error.details, error: error.key }, error.status)
   }
 
   if (error instanceof HTTPException) {

@@ -1,7 +1,11 @@
 import type { SocketContext } from "@razzia/socket/handlers/types"
 import { EVENTS } from "@razzia/common/constants"
-import { verifyJoinTicket } from "@razzia/socket/services/auth"
+import { lireTicket } from "@razzia/socket/services/auth"
 import Game from "@razzia/socket/services/game"
+import {
+  connecterParticipant,
+  retirerDeLaSeance,
+} from "@razzia/socket/services/participation"
 import Registry from "@razzia/socket/services/registry"
 import { repondre } from "@razzia/socket/services/reponse"
 import { withManagerGame, withPlayerGame } from "@razzia/socket/utils/game"
@@ -77,8 +81,25 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   })
 
   socket.on(EVENTS.PLAYER.LOGIN, ({ ticket }) => {
-    verifyJoinTicket(ticket)
-      .then((claims) => {
+    lireTicket(ticket)
+      .then(async (lu) => {
+        // IQ (CU 2.2) : ticket de séance, rattaché à la participation.
+        if (lu.type === "seance") {
+          await connecterParticipant(socket, lu.claims).catch(
+            (error: unknown) => {
+              console.error("Connexion à la séance :", error)
+              socket.emit(
+                EVENTS.GAME.RESET,
+                "errors:seance.rejoindreImpossible",
+              )
+            },
+          )
+
+          return
+        }
+
+        const { claims } = lu
+
         if (claims.sub !== clientId) {
           socket.emit(EVENTS.GAME.RESET, "errors:auth.unauthorized")
 
@@ -105,7 +126,16 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   })
 
   socket.on(EVENTS.MANAGER.KICK_PLAYER, ({ gameId, playerId }) =>
-    withManagerGame(gameId, socket, (game) => game.kickPlayer(playerId)),
+    withManagerGame(gameId, socket, (game) => {
+      const exclu = game.players.find((p) => p.id === playerId)
+
+      game.kickPlayer(playerId)
+
+      // IQ (CU 2.2) : plus inscrit d'office aux quiz suivants de la séance.
+      if (exclu) {
+        retirerDeLaSeance(game.gameId, exclu.clientId)
+      }
+    }),
   )
 
   socket.on(EVENTS.MANAGER.SET_LOCK, ({ gameId, locked }) =>
@@ -144,6 +174,8 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
 
     if (game) {
       handlePlayerLeave(game)
+      // IQ (CU 2.2) : il a quitté, il n'est plus inscrit d'office aux quiz suivants.
+      retirerDeLaSeance(game.gameId, clientId)
     }
   })
 

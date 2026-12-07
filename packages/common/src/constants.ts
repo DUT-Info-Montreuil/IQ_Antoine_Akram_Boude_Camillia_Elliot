@@ -21,6 +21,8 @@ export const EVENTS = {
     RECONNECT: "player:reconnect",
     LEAVE: "player:leave",
     SELECTED_ANSWER: "player:selectedAnswer",
+    // IQ (CU 2.2) : inscrit à la séance, en attente du prochain quiz.
+    SEANCE_JOINED: "player:seanceJoined",
   },
   MANAGER: {
     SUCCESS_RECONNECT: "manager:successReconnect",
