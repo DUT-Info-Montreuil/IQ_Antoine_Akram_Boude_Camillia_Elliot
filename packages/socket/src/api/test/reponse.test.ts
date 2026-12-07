@@ -26,6 +26,7 @@ import {
 } from "@razzia/socket/services/seance"
 import { creerBaseTest } from "@razzia/socket/test/db"
 import { createFakeIo } from "@razzia/socket/test/fake-io"
+import * as attente from "@razzia/socket/utils/attente"
 
 const PDF = Buffer.from(
   [
@@ -383,6 +384,26 @@ describe("clôture d'une question (SCRUM-31)", () => {
     await envoi
 
     expect(erreur(lacle)).toBeUndefined()
+  })
+
+  it("refuse et retire une réponse dont l'écriture finit après la clôture", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    // Base trop lente : la clôture n'attend plus la réponse.
+    vi.spyOn(attente, "attendreAuPlus").mockResolvedValue(false)
+    await ouvrirQuestion()
+
+    const envoi = repondre(contexte.partie, lacle, [0, 2])
+
+    await fermerQuestion()
+    await envoi
+
+    expect(erreur(lacle)).toBe("errors:reponse.tempsEcoule")
+    expect(contexte.selectAnswer).not.toHaveBeenCalled()
+    expect(await lignes("SELECT * FROM reponse")).toEqual([])
+    expect(await lignes("SELECT statut FROM lancement")).toEqual([
+      { statut: "CLOSE" },
+    ])
   })
 
   it("refuse une réponse arrivée pendant la clôture, sans rien écrire", async () => {

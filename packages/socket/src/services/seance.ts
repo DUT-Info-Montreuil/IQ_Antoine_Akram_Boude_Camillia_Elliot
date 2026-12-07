@@ -29,6 +29,7 @@ import Game from "@razzia/socket/services/game"
 import { getIo } from "@razzia/socket/services/io"
 import { obtenirQuiz } from "@razzia/socket/services/quiz"
 import Registry from "@razzia/socket/services/registry"
+import { attendreAuPlus } from "@razzia/socket/utils/attente"
 import { createInviteCode } from "@razzia/socket/utils/game"
 import { SECOND_MS } from "@razzia/socket/utils/sleep"
 
@@ -66,12 +67,20 @@ interface SeanceEnCours {
    * La clôture les attend, pour qu'elles comptent dans le résultat de la question.
    */
   reponsesEnCours: Set<Promise<void>>
+  /** SCRUM-31 : lancement dont la clôture attend encore ces réponses. */
+  lancementEnCloture: number | null
 }
 
 /** Registre des séances ouvertes (Tableau 6). Perdu au redémarrage : reconstruction hors SCRUM-64. */
 const seancesOuvertes = new Map<number, SeanceEnCours>()
 
 const TENTATIVES_CODE = 20
+
+/**
+ * SCRUM-31 : attente maximale des réponses en cours d'écriture à la clôture.
+ * Au-delà, la question se ferme quand même : une base lente ne bloque pas la séance.
+ */
+export const ATTENTE_REPONSES_MAX_MS = 5000
 
 const codeLibre = async () => {
   const pris = new Set(
@@ -137,6 +146,7 @@ export const ouvrirSeance = async (
     lancement: null,
     participations: new Map(),
     reponsesEnCours: new Set(),
+    lancementEnCloture: null,
   })
 
   return {
@@ -344,7 +354,20 @@ const crochetsLancement = (enCours: SeanceEnCours) => ({
     const dateCloture = new Date()
 
     enCours.lancement = null
-    await Promise.allSettled(enCours.reponsesEnCours)
+    enCours.lancementEnCloture = ouvert?.idLancement ?? null
+
+    const toutesEcrites = await attendreAuPlus(
+      enCours.reponsesEnCours,
+      ATTENTE_REPONSES_MAX_MS,
+    )
+
+    enCours.lancementEnCloture = null
+
+    if (!toutesEcrites) {
+      console.warn(
+        `Clôture de la séance ${enCours.idSeance} : ${enCours.reponsesEnCours.size} réponse(s) encore en écriture, refusées.`,
+      )
+    }
 
     if (ouvert) {
       await getDb()

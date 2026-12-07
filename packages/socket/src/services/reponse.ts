@@ -102,6 +102,11 @@ const idParticipation = async (
   return ligne.id
 }
 
+/** Le lancement de la réponse est encore ouvert, ou sa clôture attend encore les réponses. */
+const questionPrendEncore = (seance: Seance, ouvert: Lancement) =>
+  seance.lancement?.idLancement === ouvert.idLancement ||
+  seance.lancementEnCloture === ouvert.idLancement
+
 const refuser = (socket: Socket, cle: string) => {
   socket.emit(EVENTS.GAME.ERROR_MESSAGE, cle)
 }
@@ -132,32 +137,46 @@ const enregistrer = async (
     return
   }
 
-  try {
-    await getDb()
-      .insert(reponse)
-      .values({
-        idLancement: ouvert.idLancement,
-        idParticipation: await idParticipation(seance, {
-          clientId: joueur.clientId,
-          pseudo: joueur.username,
-        }),
-        contenu: note.contenu,
-        dateReponse: recuLe,
-        tempsRestantMs,
-        tauxReussite: note.tauxReussite,
-        pointsReponse: note.pointsReponse,
-        pointsClassement: note.pointsClassement,
-        modeCorrection: "AUTO",
-      })
-  } catch (error) {
-    // 3b : contrainte d'unicité (lancement, participation).
-    if (estViolationUnicite(error, "reponse_lancement_participation_uq")) {
-      refuser(socket, "errors:reponse.dejaEnregistree")
+  const ecrite = await getDb()
+    .insert(reponse)
+    .values({
+      idLancement: ouvert.idLancement,
+      idParticipation: await idParticipation(seance, {
+        clientId: joueur.clientId,
+        pseudo: joueur.username,
+      }),
+      contenu: note.contenu,
+      dateReponse: recuLe,
+      tempsRestantMs,
+      tauxReussite: note.tauxReussite,
+      pointsReponse: note.pointsReponse,
+      pointsClassement: note.pointsClassement,
+      modeCorrection: "AUTO",
+    })
+    .returning({ idReponse: reponse.idReponse })
+    .then(([ligne]) => ligne)
+    .catch((error: unknown) => {
+      // 3b : contrainte d'unicité (lancement, participation).
+      if (estViolationUnicite(error, "reponse_lancement_participation_uq")) {
+        return null
+      }
 
-      return
-    }
+      throw error
+    })
 
-    throw error
+  if (!ecrite) {
+    refuser(socket, "errors:reponse.dejaEnregistree")
+
+    return
+  }
+
+  // SCRUM-31 : écriture terminée après la clôture (base trop lente). Elle ne
+  // compte pas, et ne doit surtout pas compter pour la question suivante.
+  if (!questionPrendEncore(seance, ouvert)) {
+    await getDb().delete(reponse).where(eq(reponse.idReponse, ecrite.idReponse))
+    refuser(socket, "errors:reponse.tempsEcoule")
+
+    return
   }
 
   // Écrite en base : le moteur accuse réception et classe avec les points IQ.
