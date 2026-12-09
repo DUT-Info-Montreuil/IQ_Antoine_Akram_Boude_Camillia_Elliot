@@ -67,5 +67,26 @@
   "streak": "Série de bonnes réponses",
   "pinDigit": "Chiffre {{position}} du code PIN",
   "questionClose": "Temps écoulé : la question est close",
-  "questionCloseEnseignant": "L'enseignant a clos la question"
+  "questionCloseEnseignant": "L'enseignant a clos la question",
+  "seance": {
+    "rejoindreTitre": "Rejoindre un quiz",
+    "rejoindreAide": "Le code s’affiche sur l’écran de la salle, sous le QR code.",
+    "codeLabel": "Code à 6 chiffres",
+    "continuer": "Continuer",
+    "lienSeance": "Le lien ne donne accès qu’à la séance en cours.",
+    "retour": "Retour",
+    "seance": "Séance {{code}}",
+    "pseudoTitre": "Votre pseudo pour ce quiz",
+    "pseudoAide": "C’est le seul nom affiché sur l’écran de la salle. Votre vrai nom n’y apparaît jamais.",
+    "pseudoLabel": "Pseudo",
+    "pseudoValide": "Pseudo valide",
+    "prendreSuggestion": "Prendre « {{pseudo}} »",
+    "conseilPlume": "Choisis un pseudo sympa, mais qui reste correct !",
+    "rejoindre": "Rejoindre la séance",
+    "connecte": "Connecté",
+    "deconnecte": "Hors ligne",
+    "cestParti": "C’est parti, <pseudo>{{pseudo}}</pseudo> !",
+    "attenteAide": "Gardez un œil sur l’écran de la salle : la question arrive dès que l’enseignant la lance.",
+    "dejaInscrit": "Vous êtes déjà inscrit à cette séance sous le pseudo « {{pseudo}} »"
+  }
 }

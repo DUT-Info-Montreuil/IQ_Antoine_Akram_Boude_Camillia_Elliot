@@ -22,6 +22,8 @@ Toutes les pages enseignant IQ sont sous `/manager/cours`. Le layout `pages/mana
 | E4 paramétrer un quiz | `/manager/cours/quiz/$coursId?apresPage=&quiz=` | `pages/manager/cours/quiz.$coursId.tsx` | SCRUM-12, 14, 15, 16, 17 |
 | Présentation du cours (E5) | `/manager/cours/presenter/$coursId?etape=` | `pages/manager/cours/presenter.$coursId.tsx` | SCRUM-22 |
 | E5 salle d'attente du quiz | `/party/manager/$gameId?cours=&page=&etape=&quiz=` | `pages/party/manager/$gameId.tsx` (Razzia) + `features/seance/components/SalleAttente.tsx` | SCRUM-24 |
+| S0 code et S1 pseudo (étudiant) | `/?pin=` | `pages/(auth)/index.tsx` (Razzia) + `features/seance/components/RejoindreSeance.tsx` | SCRUM-25 |
+| S2 attente (étudiant) | `/seance/$idSeance`, puis `/party/$gameId` | `pages/seance/$idSeance.tsx` + `features/seance/components/AttenteSeance.tsx` | SCRUM-25 |
 
 Parcours :
 
@@ -145,7 +147,8 @@ Limites actuelles :
 | `pages/party/manager/$gameId.tsx` | Statut `SHOW_ROOM` → salle d'attente IQ ; contexte de séance lu dans l'URL (`validateSearch`) |
 | `index.css`, `vite-env.d.ts` | Tokens de couleur `iq-*` ; variables `VITE_API_MOCK`, `VITE_PDF_TAILLE_MAX_MO` |
 | `features/game/components/GameWrapper.tsx` | Prop `nextLabel` : libellé du bouton « suivant » (SCRUM-31) |
-| `pages/party/$gameId.tsx` | Écran de clôture (`game:questionClosed`) avant le résultat (SCRUM-31) |
+| `pages/party/$gameId.tsx` | Écran de clôture (`game:questionClosed`) avant le résultat (SCRUM-31) ; en séance, l'attente du lancement est l'écran S2 (SCRUM-25) |
+| `pages/(auth)/index.tsx` | Accueil étudiant : S0 et S1 IQ au lieu de `Room` (SCRUM-25) |
 
 Les fichiers de la story QCM d'Antoine (`features/quizz/**`, `features/questions/**`, `common/src/validators/quizz.ts`) ne sont pas modifiés.
 
@@ -164,6 +167,7 @@ Les branches front du sprint 1 sont fusionnées dans `dev`. Restent à part : `d
 | SCRUM-22 Présenter le cours | ✅ SCRUM-76 | SCRUM-81 |
 | SCRUM-24 Ouvrir un quiz | ✅ SCRUM-65 | SCRUM-64 |
 | SCRUM-31 Clôturer une question | ✅ SCRUM-104 (section 12) | ✅ SCRUM-103 |
+| SCRUM-25 Rejoindre un quiz | ✅ SCRUM-88 (section 13) | ✅ SCRUM-87 |
 
 Sur Jira, les étiquettes `front-fait`, `front-en-cours` et `attente-back` permettent de filtrer ces stories.
 
@@ -186,7 +190,8 @@ node_modules/.bin/oxfmt  <fichiers modifiés>
 
 - Brancher chaque écran sur le vrai back dès qu'il est livré (`VITE_API_MOCK=false`), puis retirer les ajouts de contrat non retenus.
 - Écran E1 de connexion (CU 1.1) : possible en mock dès maintenant, à brancher sur le LDAP plus tard.
-- Écrans étudiant S0 à S4 (rejoindre, attendre, répondre) et habillage IQ des écrans de partie (question en cours, résultats, classement E6).
+- Écrans étudiant S3 et S4 (répondre, résultat) et habillage IQ des écrans de partie (question en cours, résultats, classement E6). S0 à S2 : section 13.
+- Écran S1 « Connexion IUT » une fois le LDAP livré (SCRUM-8).
 - Mise à jour du PDF (CU 1.4), page de classement (SCRUM-18).
 - Harmoniser avec Antoine la saisie QCM de E4 et son éditeur Razzia (SCRUM-13).
 
@@ -197,3 +202,14 @@ Branche `feat-front/clore-question`, sur le back SCRUM-103 (Camillia) : `manager
 - **Enseignant (E5)** : dans une séance (`?seance=` dans l'URL de la partie), le bouton « Passer » de la question en cours s'appelle **« Clore la question maintenant »** (`manager:seance.cloreQuestion`, prop `nextLabel` de `GameWrapper`) et envoie `manager:closeQuestion` : un double clic ne saute pas l'écran de résultat. Hors séance, il garde `manager:advance`. Il reste en haut à droite : l'habillage complet de E5 selon la maquette relève de SCRUM-27.
 - **Étudiant (S3)** : dans `pages/party/$gameId.tsx`, à `game:questionClosed`, un étudiant encore sur la question (il n'a pas répondu) voit l'écran d'attente Razzia avec « Temps écoulé : la question est close » (`game:questionClose`) ou « L'enseignant a clos la question » (`game:questionCloseEnseignant`). Les propositions disparaissent donc dès la clôture. Cet écran reste au moins 2 s (`DELAI_CLOTURE_MS`) : un statut reçu avant est différé (le dernier gagne) ; une reconnexion annule le délai (l'état du serveur fait foi). Un étudiant qui a déjà répondu passe directement de « Merci, c'est noté » au résultat. Une réponse refusée pour retard reste signalée par un toast.
 - **Vérifié** dans Edge (Playwright, enseignant et étudiant dans deux contextes) : le bon écran s'affiche après une clôture par l'enseignant et à la fin du temps, puis le résultat.
+
+## 13. Rejoindre un quiz (SCRUM-25, CU 2.2)
+
+Branche `feat-front/rejoindre-une-seance`, sur le back SCRUM-87 (Camillia) : `GET /api/acces/{code}`, `POST /api/seances/{id}/participants {pseudo}`, puis `player:login {ticket}`. Aucun mock : tout passe par le vrai back. Le code est dans `features/seance/` (`etudiant.ts` pour l'API, la mémoire du navigateur et les règles ; composants `SaisieCode`, `ChoixPseudo`, `RejoindreSeance`, `AttenteSeance`).
+
+- **S0** (`/`) : code à 6 chiffres. Avec `/?pin=` (QR code de E5), le code est vérifié tout de suite et l'étudiant arrive sur S1. Code inconnu : `errors:seance.codeInconnu` ; trop d'essais : `seance.tropDeTentatives`. Un code sans séance est essayé comme **partie Razzia classique** (`POST /api/games/check`), qui garde l'écran de pseudo de Razzia.
+- **S1** : pseudo de 1 à 16 caractères, avec compteur. Le front applique la même règle que le serveur (`pseudoSeanceValidator` de `common`) pendant la saisie. Pseudo pris (409) : message et bouton « Prendre « Alice2 » » avec la suggestion du serveur. Séance inconnue ou terminée (404, 410) : retour à S0. Session déjà inscrite (200) : le serveur garde le pseudo d’origine, et un message le dit si l’étudiant en a tapé un autre (game:seance.dejaInscrit).
+- **S2** (`/seance/$idSeance`) : la page envoie le ticket (`player:login`) puis affiche « C'est parti, {pseudo} ! » et l'état « Connecté ». Selon la réponse : `player:seanceJoined` (attente), `game:successJoin` (quiz ouvert, passage à `/party/$gameId`) ou `player:successReconnect` (déjà dans le quiz). Le ticket ne sert qu'une fois : après un rechargement, la page en redemande un avec le pseudo gardé (`localStorage` `seance_etudiant`) ; le serveur reconnaît l'inscription (200). Un refus (`game:reset`) renvoie à l'accueil.
+- **Dans le quiz** : tant que le quiz n'est pas lancé (`WAIT` « En attente des joueurs »), `pages/party/$gameId.tsx` affiche le même écran S2. `game:reset` efface la séance gardée.
+- **Hors périmètre** : connexion IUT (S1, LDAP SCRUM-8 ; l'étudiant reste un compte provisoire), scanner de QR code dans l'app (l'appareil photo ouvre déjà `/?pin=`), « Disponible dans cette séance » en direct et « Proposez-moi un pseudo » (pas de route), compteur de participants et score sur S2 (pas envoyés à l'étudiant).
+- **Vérifié** dans Edge (Playwright, enseignant et deux étudiants dans trois contextes) : code inconnu, pseudo interdit, S2 avant l'ouverture du quiz et après un rechargement, QR code, pseudo pris avec suggestion, inscription d'office des deux étudiants à l'ouverture du quiz (E5), S2 dans le quiz, puis réception de la question.

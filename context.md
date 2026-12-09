@@ -177,7 +177,7 @@ Objets principaux :
 
 ## 8. État d'avancement du front (sprint 1)
 
-Les branches front du sprint 1 (SCRUM-11, 12, 24 : E2, import, E3, E4, présentation, salle d'attente E5) sont fusionnées dans `dev`. Restent à part `docs/maquettes-conception` (maquettes et dossier de conception) et `fix/importer-support-pdf`. Sprint 2 : SCRUM-31 « Clôturer une question » sur `feat-front/clore-question` (voir `front.md` § 12).
+Les branches front du sprint 1 (SCRUM-11, 12, 24 : E2, import, E3, E4, présentation, salle d'attente E5) sont fusionnées dans `dev`. Restent à part `docs/maquettes-conception` (maquettes et dossier de conception) et `fix/importer-support-pdf`. Sprint 2 : SCRUM-31 « Clôturer une question » sur `feat-front/clore-question` (voir `front.md` § 12). SCRUM-25 « Rejoindre un quiz » (écrans S0 à S2) sur `feat-front/rejoindre-une-seance` (voir `front.md` § 13).
 
 Modules front IQ :
 - `features/cours/` : types, API (`api/http.ts`, et `api/mock.ts` sur IndexedDB), pdf.js, composants E2 et E3, styles `ui.ts`.
