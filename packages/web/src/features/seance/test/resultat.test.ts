@@ -1,44 +1,32 @@
 import { describe, expect, it } from "vitest"
-import {
-  pourcentage,
-  statistiquesDepuisReponses,
-} from "@razzia/web/features/seance/resultat"
+import { partCorrecte, pourcentage } from "@razzia/web/features/seance/resultat"
 
-const answers = ["A", "B", "C", "D"]
+const stats = {
+  repartition: [6, 3, 0, 0],
+  pourcentages: [60, 30, 0, 0],
+  totalReponses: 10,
+  totalJoueurs: 12,
+}
 
 describe("statistiques (E5b)", () => {
-  it("répartit les coches et compte les justes avec une seule bonne réponse", () => {
-    const stats = statistiquesDepuisReponses(
-      { responses: { 0: 6, 1: 3 }, solutions: [0], answers },
-      10,
-    )
-
-    expect(stats.repartition).toEqual([
-      { option: 0, nombre: 6 },
-      { option: 1, nombre: 3 },
-      { option: 2, nombre: 0 },
-      { option: 3, nombre: 0 },
-    ])
-    expect(stats.nbCorrectes).toBe(6)
-    expect(stats.nbReponses).toBe(10)
+  it("donne la part des justes avec une seule bonne réponse", () => {
+    expect(partCorrecte({ ...stats, solutions: [0] })).toBe(60)
   })
 
   it("ne devine pas les justes avec plusieurs bonnes réponses", () => {
-    const stats = statistiquesDepuisReponses(
-      { responses: { 0: 2, 2: 2 }, solutions: [0, 2], answers },
-      3,
-    )
-
-    expect(stats.nbCorrectes).toBeNull()
+    expect(partCorrecte({ ...stats, solutions: [0, 1] })).toBeNull()
   })
 
-  it("ne compte jamais moins de réponses que de coches", () => {
-    const stats = statistiquesDepuisReponses(
-      { responses: { 1: 4 }, solutions: [0], answers },
-      0,
-    )
-
-    expect(stats.nbReponses).toBe(4)
+  it("vaut 0 sans réponse", () => {
+    expect(
+      partCorrecte({
+        solutions: [0],
+        repartition: [0, 0],
+        pourcentages: [0, 0],
+        totalReponses: 0,
+        totalJoueurs: 2,
+      }),
+    ).toBe(0)
   })
 
   it("arrondit les pourcentages", () => {

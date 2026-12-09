@@ -23,8 +23,6 @@ import QuestionEnCours from "@razzia/web/features/seance/components/QuestionEnCo
 import ResultatQuestion from "@razzia/web/features/seance/components/ResultatQuestion"
 import SalleAttente from "@razzia/web/features/seance/components/SalleAttente"
 import { contexteSeanceSchema } from "@razzia/web/features/seance/contexte"
-import { useResultatSeance } from "@razzia/web/features/seance/hooks/useResultatSeance"
-import { statistiquesDepuisReponses } from "@razzia/web/features/seance/resultat"
 
 const ManagerGamePage = () => {
   const navigate = useNavigate()
@@ -44,15 +42,9 @@ const ManagerGamePage = () => {
 
   useSocketConnection()
 
-  // IQ (SCRUM-33) : résultat après la question en séance (E5b).
-  const resultat = useResultatSeance(contexte, gameId)
-
   useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
-    if (resultat.intercepter(name, data)) {
-      return
-    }
-
-    if (name in GAME_STATE_COMPONENTS_MANAGER) {
+    // IQ (SCRUM-33) : SHOW_STATS n'a pas d'écran Razzia, il est affiché plus bas.
+    if (name in GAME_STATE_COMPONENTS_MANAGER || name === STATUS.SHOW_STATS) {
       updateManager({ status: createStatus(name, data) })
     }
   })
@@ -116,6 +108,12 @@ const ManagerGamePage = () => {
     navigate({ to: "/manager/cours" })
   }
 
+  const avancer = () => {
+    if (gameId) {
+      socket.emit(EVENTS.MANAGER.ADVANCE, { gameId })
+    }
+  }
+
   const handleSkip = () => {
     if (!status) {
       return
@@ -153,7 +151,7 @@ const ManagerGamePage = () => {
       return
     }
 
-    socket.emit(EVENTS.MANAGER.ADVANCE, { gameId })
+    avancer()
   }
 
   const handleBack = () => {
@@ -189,6 +187,7 @@ const ManagerGamePage = () => {
     inviteCode: codeInvitation ?? "",
     contexte,
     onClore: handleSkip,
+    onSuivante: avancer,
   }
 
   if (contexte.seance && status.name === STATUS.SHOW_START) {
@@ -237,19 +236,30 @@ const ManagerGamePage = () => {
     )
   }
 
+  // IQ (SCRUM-33) : résultat de la question (E5b). Le moteur envoie SHOW_STATS
+  // en mode STATISTIQUES, SHOW_RESPONSES en mode CLASSEMENT, rien en mode AUCUN.
+  if (contexte.seance && status.name === STATUS.SHOW_STATS) {
+    return (
+      <ResultatQuestion
+        question={status.data.question}
+        propositions={status.data.answers}
+        solutions={status.data.solutions}
+        statistiques={status.data}
+        classementEnSuite={false}
+        onSuivante={avancer}
+      />
+    )
+  }
+
   if (contexte.seance && status.name === STATUS.SHOW_RESPONSES) {
     return (
       <ResultatQuestion
         question={status.data.question}
         propositions={status.data.answers}
-        statistiques={statistiquesDepuisReponses(
-          status.data,
-          resultat.nbReponses,
-        )}
-        connectes={resultat.connectes || joueurs.length}
-        avecStatistiques={resultat.avecStatistiques}
-        onClassement={resultat.avancer}
-        onSuivante={resultat.questionSuivante}
+        solutions={status.data.solutions ?? []}
+        statistiques={null}
+        classementEnSuite
+        onSuivante={avancer}
       />
     )
   }

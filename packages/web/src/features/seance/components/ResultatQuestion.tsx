@@ -11,18 +11,18 @@ import {
   lettre,
 } from "@razzia/web/features/seance/question"
 import {
-  pourcentage,
+  partCorrecte,
   type Statistiques,
 } from "@razzia/web/features/seance/resultat"
 
 interface Props {
   question: string
   propositions: string[]
-  statistiques: Statistiques
-  connectes: number
-  /** Sans statistiques (mode CLASSEMENT), seule la bonne réponse est montrée. */
-  avecStatistiques: boolean
-  onClassement: () => void
+  solutions: number[]
+  /** Vaut null en mode CLASSEMENT : seule la bonne réponse est montrée. */
+  statistiques: Statistiques | null
+  /** Le moteur montre le classement à l'étape suivante (mode CLASSEMENT). */
+  classementEnSuite: boolean
   onSuivante: () => void
 }
 
@@ -30,22 +30,28 @@ interface Props {
 const ResultatQuestion = ({
   question,
   propositions,
+  solutions,
   statistiques,
-  connectes,
-  avecStatistiques,
-  onClassement,
+  classementEnSuite,
   onSuivante,
 }: Props) => {
   const { t } = useTranslation()
   const numero = useNumeroQuestion()
   const [envoye, setEnvoye] = useState(false)
-  const { nbReponses, nbCorrectes, bonneReponse, repartition } = statistiques
+  const dansLeMille = statistiques && partCorrecte(statistiques)
   // Après la dernière question, le moteur termine le quiz : pas de classement intermédiaire.
   const derniere = numero !== null && numero.current >= numero.total
+  let libelle = "manager:seance.questionSuivante"
 
-  const agir = (action: () => void) => () => {
+  if (derniere) {
+    libelle = "manager:seance.terminerQuiz"
+  } else if (classementEnSuite) {
+    libelle = "manager:seance.afficherClassement"
+  }
+
+  const suivante = () => {
     setEnvoye(true)
-    action()
+    onSuivante()
   }
 
   return (
@@ -60,12 +66,14 @@ const ResultatQuestion = ({
                   total: numero.total,
                 })}
             </p>
-            <p className="text-iq-creme/80">
-              {t("manager:seance.reponsesSurConnectes", {
-                nb: nbReponses,
-                total: connectes,
-              })}
-            </p>
+            {statistiques && (
+              <p className="text-iq-creme/80">
+                {t("manager:seance.reponsesSurConnectes", {
+                  nb: statistiques.totalReponses,
+                  total: statistiques.totalJoueurs,
+                })}
+              </p>
+            )}
           </div>
 
           <h1 className="mt-4 text-4xl leading-tight font-extrabold">
@@ -74,11 +82,8 @@ const ResultatQuestion = ({
 
           <ul className="mt-8 flex flex-col gap-4">
             {propositions.map((proposition, indice) => {
-              const bonne = bonneReponse.includes(indice)
-              const part = pourcentage(
-                repartition[indice]?.nombre ?? 0,
-                nbReponses,
-              )
+              const bonne = solutions.includes(indice)
+              const part = statistiques?.pourcentages.at(indice) ?? 0
               const couleur = couleurProposition(indice)
 
               return (
@@ -107,13 +112,13 @@ const ResultatQuestion = ({
                           {t("manager:seance.bonneReponse")}
                         </span>
                       )}
-                      {avecStatistiques && (
+                      {statistiques && (
                         <span className="ml-auto text-2xl font-extrabold">
                           {t("manager:seance.pourcentage", { valeur: part })}
                         </span>
                       )}
                     </div>
-                    {avecStatistiques && (
+                    {statistiques && (
                       <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/10">
                         <div
                           className={clsx(
@@ -130,7 +135,7 @@ const ResultatQuestion = ({
             })}
           </ul>
 
-          {avecStatistiques && (
+          {statistiques && (
             <p className="mt-6 text-iq-creme/70">
               {t("manager:seance.statistiquesAnonymes")}
             </p>
@@ -139,12 +144,10 @@ const ResultatQuestion = ({
 
         <aside className="flex w-72 shrink-0 flex-col items-center justify-center text-center">
           <img src={plume} alt="" className="w-56 rounded-[2.5rem]" />
-          {avecStatistiques && nbCorrectes !== null && (
+          {dansLeMille !== null && (
             <>
               <p className="mt-8 text-7xl font-extrabold text-iq-citron">
-                {t("manager:seance.pourcentage", {
-                  valeur: pourcentage(nbCorrectes, nbReponses),
-                })}
+                {t("manager:seance.pourcentage", { valeur: dansLeMille })}
               </p>
               <p className="mt-2 text-xl font-bold">
                 {t("manager:seance.dansLeMille")}
@@ -158,43 +161,18 @@ const ResultatQuestion = ({
         <p className="text-sm text-iq-creme/70">
           {t("manager:seance.resultatTelephone")}
         </p>
-        <div className="flex gap-4">
-          {!derniere && (
-            <button
-              type="button"
-              onClick={agir(onClassement)}
-              disabled={envoye}
-              className={clsx(
-                bouton.base,
-                "px-6 py-3",
-                avecStatistiques
-                  ? "border-2 border-iq-sauge text-iq-creme hover:bg-white/10"
-                  : "bg-iq-citron text-iq-foret shadow-[0_4px_0_#8fa65a] hover:brightness-105",
-              )}
-            >
-              {t("manager:seance.afficherClassement")}
-            </button>
+        <button
+          type="button"
+          onClick={suivante}
+          disabled={envoye}
+          className={clsx(
+            bouton.base,
+            "bg-iq-citron px-6 py-3 text-iq-foret shadow-[0_4px_0_#8fa65a] hover:brightness-105",
           )}
-          <button
-            type="button"
-            onClick={agir(onSuivante)}
-            disabled={envoye}
-            className={clsx(
-              bouton.base,
-              "px-6 py-3",
-              avecStatistiques || derniere
-                ? "bg-iq-citron text-iq-foret shadow-[0_4px_0_#8fa65a] hover:brightness-105"
-                : "border-2 border-iq-sauge text-iq-creme hover:bg-white/10",
-            )}
-          >
-            {t(
-              derniere
-                ? "manager:seance.terminerQuiz"
-                : "manager:seance.questionSuivante",
-            )}
-            <ArrowRight className="size-4" aria-hidden />
-          </button>
-        </div>
+        >
+          {t(libelle)}
+          <ArrowRight className="size-4" aria-hidden />
+        </button>
       </footer>
     </div>
   )

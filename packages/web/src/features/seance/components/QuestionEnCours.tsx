@@ -1,6 +1,6 @@
 import "@fontsource-variable/montserrat/wght.css"
 import { useQuery } from "@tanstack/react-query"
-import { Square } from "lucide-react"
+import { ArrowRight, Square } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { QuestionMedia as Media } from "@razzia/common/types/game"
@@ -39,6 +39,8 @@ interface Props {
   inviteCode: string
   contexte: ContexteSeance
   onClore: () => void
+  /** Mode AUCUN : après la clôture, ouvre la question suivante (ou termine). */
+  onSuivante: () => void
 }
 
 /** Minuteur rond, calé sur le serveur (maquette E5). */
@@ -87,12 +89,15 @@ const QuestionEnCours = ({
   inviteCode,
   contexte,
   onClore,
+  onSuivante,
 }: Props) => {
   const { t, i18n } = useTranslation()
   const restant = useTempsRestant(phase, duree)
   const numero = useNumeroQuestion()
   const [nbReponses, setNbReponses] = useState(0)
   const [cloture, setCloture] = useState(false)
+  const [close, setClose] = useState(false)
+  const [envoye, setEnvoye] = useState(false)
 
   const cours = useQuery({
     ...coursQuery(contexte.cours ?? 0),
@@ -104,6 +109,11 @@ const QuestionEnCours = ({
   })
 
   useEvent(EVENTS.GAME.PLAYER_ANSWER, setNbReponses)
+  useEvent(EVENTS.GAME.QUESTION_CLOSED, () => setClose(true))
+
+  // SCRUM-33 : en mode AUCUN, le moteur n'envoie aucun résultat à l'enseignant.
+  const enchainer = close && quiz.data?.modeAffichage === "AUCUN"
+  const derniere = numero !== null && numero.current >= numero.total
 
   // Seuls les QCM sont joués en séance, dans l'ordre du quiz.
   const pointsMax = numero
@@ -135,6 +145,14 @@ const QuestionEnCours = ({
   const clore = () => {
     setCloture(true)
     onClore()
+  }
+
+  const suivante = () => {
+    setEnvoye(true)
+    onSuivante()
+    // Un clic pendant l'enregistrement de la clôture est ignoré par le moteur :
+    // le bouton revient si l'écran n'a pas changé.
+    setTimeout(() => setEnvoye(false), 2000)
   }
 
   return (
@@ -218,15 +236,31 @@ const QuestionEnCours = ({
 
       <footer className="sticky bottom-0 flex items-center justify-between gap-6 bg-black/30 px-10 py-4">
         <p className="text-sm text-iq-creme/70">{piedDePage}</p>
-        <button
-          type="button"
-          onClick={clore}
-          disabled={phase !== "reponse" || cloture}
-          className={`${bouton.base} bg-iq-creme px-6 py-3 text-iq-foret shadow-[0_4px_0_#b9b49c] hover:brightness-105`}
-        >
-          <Square className="size-4 fill-current" aria-hidden />
-          {t("manager:seance.cloreQuestion")}
-        </button>
+        {enchainer ? (
+          <button
+            type="button"
+            onClick={suivante}
+            disabled={envoye}
+            className={`${bouton.base} bg-iq-citron px-6 py-3 text-iq-foret shadow-[0_4px_0_#8fa65a] hover:brightness-105`}
+          >
+            {t(
+              derniere
+                ? "manager:seance.terminerQuiz"
+                : "manager:seance.questionSuivante",
+            )}
+            <ArrowRight className="size-4" aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={clore}
+            disabled={phase !== "reponse" || cloture || close}
+            className={`${bouton.base} bg-iq-creme px-6 py-3 text-iq-foret shadow-[0_4px_0_#b9b49c] hover:brightness-105`}
+          >
+            <Square className="size-4 fill-current" aria-hidden />
+            {t("manager:seance.cloreQuestion")}
+          </button>
+        )}
       </footer>
     </div>
   )
