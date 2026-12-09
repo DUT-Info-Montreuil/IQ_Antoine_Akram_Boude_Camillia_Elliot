@@ -1,6 +1,7 @@
 import { v7 as uuid } from "uuid"
 import type {
   GameSettings,
+  ModeAffichage,
   Player,
   Quizz,
   QuizzMode,
@@ -468,6 +469,11 @@ class Game {
   /** IQ : lancement et clôture des questions enregistrés par la séance. */
   setCrochets(crochets: CrochetsQuestion) {
     this.round.setCrochets(crochets)
+  }
+
+  /** IQ (SCRUM-33) : affichage après question réglé dans le quiz (E4). */
+  definirAffichage(mode: ModeAffichage) {
+    this.round.setAffichage(mode)
   }
 
   advance() {

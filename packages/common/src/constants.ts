@@ -54,6 +54,13 @@ export const RAISONS_CLOTURE = {
   TOUS_ONT_REPONDU: "TOUS_ONT_REPONDU",
 } as const
 
+/** IQ (SCRUM-33) : ce que le projecteur montre après une question (réglage du quiz). */
+export const MODES_AFFICHAGE = {
+  CLASSEMENT: "CLASSEMENT",
+  STATISTIQUES: "STATISTIQUES",
+  AUCUN: "AUCUN",
+} as const
+
 export const SESSION_ROLES = {
   PLAYER: "player",
   MANAGER: "manager",

@@ -3,6 +3,7 @@ import type {
   ESTIMATION_INPUT_MODES,
   MEDIA_TYPES,
   QUESTION_TYPES,
+  MODES_AFFICHAGE,
   QUIZZ_MODES,
   RAISONS_CLOTURE,
   SCORING_MODES,
@@ -11,6 +12,10 @@ import type {
 /** IQ (SCRUM-31) : raison de la clôture d'une question. */
 export type RaisonCloture =
   (typeof RAISONS_CLOTURE)[keyof typeof RAISONS_CLOTURE]
+
+/** IQ (SCRUM-33) : mode d'affichage après une question. */
+export type ModeAffichage =
+  (typeof MODES_AFFICHAGE)[keyof typeof MODES_AFFICHAGE]
 
 /** IQ (SCRUM-31) : charge utile de game:questionClosed. */
 export interface QuestionClose {

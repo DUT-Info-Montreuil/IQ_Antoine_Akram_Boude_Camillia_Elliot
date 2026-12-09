@@ -4,6 +4,7 @@ import type {
   GameResult,
   GameSettings,
   GameUpdateQuestion,
+  ModeAffichage,
   Player,
   Question,
   QuestionResult,
@@ -17,6 +18,7 @@ import {
   EVENTS,
   MAX_POINTS,
   MEDIA_TYPES,
+  MODES_AFFICHAGE,
   NO_TIME_LIMIT,
   QUIZZ_MODES,
   RAISONS_CLOTURE,
@@ -79,6 +81,16 @@ interface RoundStep {
 export interface CrochetsQuestion {
   ouverture?: (_indice: number, _echeance?: Date) => Promise<void>
   cloture?: (_indice: number) => Promise<void>
+  /** SCRUM-33 : répartition des réponses enregistrées en base, après la clôture. */
+  statistiques?: (_indice: number) => Promise<RepartitionReponses>
+}
+
+/** IQ (SCRUM-33) : réponses d'une question close, comptées en base. */
+export interface RepartitionReponses {
+  /** Réponses qui cochent chaque proposition, dans l'ordre des propositions. */
+  parProposition: number[]
+  /** Réponses enregistrées (une réponse vide compte, sans cocher rien). */
+  total: number
 }
 
 /** IQ : réponse de séance notée par ScoreService (SCRUM-28, SCRUM-32). */
@@ -116,6 +128,10 @@ export class RoundManager {
   private echeanceReponses: number | null = null
   // IQ (SCRUM-27) : l'ouverture en base a échoué, l'enseignant peut relancer.
   private ouvertureEnEchec = false
+  // IQ (SCRUM-33) : réglage du quiz de séance ; null pour une partie Razzia.
+  private affichage: ModeAffichage | null = null
+  // IQ (SCRUM-33) : répartition lue en base à la clôture de la question.
+  private repartitionBase: RepartitionReponses | null = null
 
   constructor(opts: RoundManagerOptions) {
     this.opts = opts
@@ -132,7 +148,12 @@ export class RoundManager {
       {
         name: "leaderboard",
         gameModes: [QUIZZ_MODES.QUIZ],
-        skip: () => this.isLastQuestion() || this.isSameCategoryNext(),
+        // IQ (SCRUM-33) : le classement n'est montré qu'en mode CLASSEMENT.
+        skip: () =>
+          this.isLastQuestion() ||
+          this.isSameCategoryNext() ||
+          (this.affichage !== null &&
+            this.affichage !== MODES_AFFICHAGE.CLASSEMENT),
         enter: () => {
           this.showLeaderboard()
         },
@@ -246,6 +267,63 @@ export class RoundManager {
 
   setCrochets(crochets: CrochetsQuestion): void {
     this.crochets = crochets
+  }
+
+  /** IQ (SCRUM-33) : ce que le projecteur montre après chaque question. */
+  setAffichage(mode: ModeAffichage): void {
+    this.affichage = mode
+  }
+
+  /**
+   * IQ (SCRUM-33) : répartition des réponses en base. En cas d'échec, celle des
+   * réponses reçues par le moteur, qui sont les mêmes une fois la clôture faite.
+   */
+  private async lireRepartition(): Promise<RepartitionReponses | null> {
+    if (!this.crochets.statistiques) {
+      return null
+    }
+
+    try {
+      return await this.crochets.statistiques(this.currentQuestion)
+    } catch (error) {
+      console.error("Statistiques de question IQ :", error)
+
+      return null
+    }
+  }
+
+  private repartitionMoteur(): RepartitionReponses {
+    const comptes = countAnswers(this.playersAnswers)
+
+    return {
+      parProposition: this.question.answers.map((_, i) => comptes[i] ?? 0),
+      total: this.playersAnswers.length,
+    }
+  }
+
+  /** IQ (SCRUM-33) : écran E5b, bonne réponse et répartition anonyme. */
+  private envoyerStatistiques(): void {
+    const { parProposition, total } =
+      this.repartitionBase ?? this.repartitionMoteur()
+    // Une proposition inconnue du moteur ne décale pas les barres.
+    const repartition = this.question.answers.map(
+      (_, i) => parProposition.at(i) ?? 0,
+    )
+
+    this.opts.send(this.opts.getManagerId(), STATUS.SHOW_STATS, {
+      question: this.question.question,
+      answers: this.question.answers,
+      solutions: this.question.solutions ?? [],
+      media: this.question.media,
+      type: this.question.type,
+      note: this.question.note,
+      repartition,
+      pourcentages: repartition.map((nb) =>
+        total > 0 ? Math.round((nb / total) * 100) : 0,
+      ),
+      totalReponses: total,
+      totalJoueurs: this.opts.players.count(),
+    })
   }
 
   private async appelerCrochet(crochet: CrochetsQuestion["ouverture"]) {
@@ -549,6 +627,12 @@ export class RoundManager {
 
     // Le crochet attend les réponses reçues à temps mais encore en cours d'écriture.
     await this.appelerCrochet(this.crochets.cloture)
+
+    // SCRUM-33 : chiffres lus une fois toutes les réponses écrites en base.
+    this.repartitionBase =
+      this.affichage === MODES_AFFICHAGE.STATISTIQUES
+        ? await this.lireRepartition()
+        : null
     this.clotureEnCours = false
     this.raisonCloture = RAISONS_CLOTURE.TEMPS_ECOULE
   }
@@ -631,11 +715,18 @@ export class RoundManager {
       })
     })
 
-    this.opts.send(this.opts.getManagerId(), STATUS.SHOW_RESPONSES, {
-      ...this.question,
-      responses: answerCounts,
-    })
+    // IQ (SCRUM-33) : selon le réglage du quiz de séance. Avec AUCUN, l'écran
+    // de l'enseignant ne change pas et « Suivant » ouvre la question suivante.
+    if (this.affichage === MODES_AFFICHAGE.STATISTIQUES) {
+      this.envoyerStatistiques()
+    } else if (this.affichage !== MODES_AFFICHAGE.AUCUN) {
+      this.opts.send(this.opts.getManagerId(), STATUS.SHOW_RESPONSES, {
+        ...this.question,
+        responses: answerCounts,
+      })
+    }
 
+    this.repartitionBase = null
     this.recordHistory(currentPlayers, sortedPlayers)
 
     this.leaderboard = sortedPlayers

@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm"
 import type { QuizzValidated } from "@razzia/common/validators/quizz"
+import type { RepartitionReponses } from "@razzia/socket/services/game/round-manager"
 import type { QuestionNotee } from "@razzia/socket/services/score"
 import {
   EVENTS,
@@ -21,6 +22,7 @@ import {
   participation,
   proposition,
   question,
+  reponse,
   seance,
   versionPdf,
 } from "@razzia/socket/db/schema"
@@ -75,6 +77,8 @@ export interface SeanceEnCours {
   reponsesEnCours: Set<Promise<void>>
   /** SCRUM-31 : lancement dont la clôture attend encore ces réponses. */
   lancementEnCloture: number | null
+  /** SCRUM-33 : dernière question close, dont on montre les statistiques. */
+  dernierLancementClos: { idLancement: number; indice: number } | null
   /**
    * CU 2.2 : étudiants partis d'un quiz ou exclus (clientId). Ils ne sont plus
    * inscrits d'office aux quiz suivants, jusqu'à leur retour avec le code.
@@ -160,6 +164,7 @@ export const ouvrirSeance = async (
     participations: new Map(),
     reponsesEnCours: new Set(),
     lancementEnCloture: null,
+    dernierLancementClos: null,
     partis: new Set(),
     verrou: Promise.resolve(),
   })
@@ -427,6 +432,10 @@ const cloturerLancement = async (enCours: SeanceEnCours) => {
     )
   }
 
+  enCours.dernierLancementClos = ouvert
+    ? { idLancement: ouvert.idLancement, indice: ouvert.indice }
+    : null
+
   if (ouvert) {
     await getDb()
       .update(lancement)
@@ -500,7 +509,47 @@ const crochetsLancement = (enCours: SeanceEnCours, gameId: string) => {
 
       await cloturerLancement(enCours)
     },
+    statistiques: (indice: number) => {
+      const q = enCours.questions.at(indice)
+      const clos = enCours.dernierLancementClos
+
+      // Le moteur retombe alors sur les réponses qu'il a reçues.
+      if (!partieCourante() || !q || clos?.indice !== indice) {
+        return Promise.reject(
+          new Error(`Statistiques de la question ${indice} indisponibles`),
+        )
+      }
+
+      return repartitionEnBase(clos.idLancement, q)
+    },
   }
+}
+
+/**
+ * SCRUM-33 : réponses d'un lancement comptées par proposition (contenu = ids
+ * des propositions cochées). Un id inconnu ou en double n'est pas compté.
+ */
+const repartitionEnBase = async (
+  idLancement: number,
+  q: QuestionNotee,
+): Promise<RepartitionReponses> => {
+  const lignes = await getDb()
+    .select({ contenu: reponse.contenu })
+    .from(reponse)
+    .where(eq(reponse.idLancement, idLancement))
+  const parProposition = q.propositions.map(() => 0)
+
+  for (const { contenu } of lignes) {
+    const cochees = new Set(Array.isArray(contenu) ? contenu : [])
+
+    q.propositions.forEach((p, i) => {
+      if (cochees.has(p.idProposition)) {
+        parProposition[i] += 1
+      }
+    })
+  }
+
+  return { parProposition, total: lignes.length }
 }
 
 /** Séance dont `gameId` est la partie en cours (undefined pour une partie Razzia classique). */
@@ -588,7 +637,9 @@ export const ouvrirQuiz = async (
   })
   enCours.questions = await chargerBareme(idQuiz)
   enCours.lancement = null
+  enCours.dernierLancementClos = null
   nouvelle.setCrochets(crochetsLancement(enCours, nouvelle.gameId))
+  nouvelle.definirAffichage(quiz.modeAffichage)
   registry.addGame(nouvelle)
   registry.markGameAsEmpty(nouvelle)
   enCours.gameId = nouvelle.gameId
