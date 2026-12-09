@@ -156,6 +156,7 @@
     "expressionVide": "L'expression ne peut pas être vide",
     "expressionInvalide": "Expression régulière invalide",
     "expressionNonSupportee": "Cette syntaxe n'est pas acceptée : pas de (?=…), (?!…), (?<=…), (?<!…) ni de \\1",
+    "testExpressionEchoue": "Le test des expressions a échoué, réessayez",
     "delaiHorsLimites": "Le délai de lecture doit être compris entre {{delaiMin}} et {{delaiMax}} secondes",
     "categorieTropLongue": "La catégorie fait au plus {{categorieMax}} caractères",
     "noteTropLongue": "La note fait au plus {{noteMax}} caractères",
