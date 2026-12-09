@@ -9,6 +9,7 @@ import type {
   QuestionResult,
   Quizz,
   QuizzMode,
+  RaisonCloture,
 } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
 // oxlint-disable typescript/no-unnecessary-condition
@@ -18,6 +19,7 @@ import {
   MEDIA_TYPES,
   NO_TIME_LIMIT,
   QUIZZ_MODES,
+  RAISONS_CLOTURE,
 } from "@razzia/common/constants"
 import { isEstimationOptions } from "@razzia/common/questions/options"
 import {
@@ -82,6 +84,9 @@ export class RoundManager {
   private playersAnswers: Answer[] = []
   private startTime = 0
   private acceptingAnswers = false
+  // IQ (SCRUM-31) : entre la fin de la fenêtre de réponse et la correction.
+  private clotureEnCours = false
+  private raisonCloture: RaisonCloture = RAISONS_CLOTURE.TEMPS_ECOULE
   private leaderboard: Player[] = []
   private tempOldLeaderboard: Player[] | null = null
   private questionsHistory: QuestionResult[] = []
@@ -128,6 +133,29 @@ export class RoundManager {
   // IQ : vrai pendant la fenêtre de réponse (SELECT_ANSWER).
   acceptsAnswers(): boolean {
     return this.acceptingAnswers
+  }
+
+  /**
+   * IQ (SCRUM-31) : ferme tout de suite la fenêtre de réponse de la question en
+   * cours. Renvoie false si aucune question ne prend de réponse (déjà close,
+   * pas encore ouverte), pour qu'un double clic ne fasse rien de plus.
+   */
+  cloreQuestion(raison: RaisonCloture): boolean {
+    if (!this.acceptingAnswers) {
+      return false
+    }
+
+    this.acceptingAnswers = false
+    this.raisonCloture = raison
+    this.opts.cooldown.abort()
+
+    return true
+  }
+
+  /** IQ : arrête la partie retirée du registre (fin de séance, nouveau quiz). */
+  stop(): void {
+    this.started = false
+    this.clearAutoAdvance()
   }
 
   setCrochets(crochets: CrochetsQuestion): void {
@@ -255,8 +283,7 @@ export class RoundManager {
     this.clearAutoAdvance()
 
     if (this.isAskingQuestion()) {
-      this.acceptingAnswers = false
-      this.opts.cooldown.abort()
+      this.cloreQuestion(RAISONS_CLOTURE.ENSEIGNANT)
 
       return
     }
@@ -362,15 +389,31 @@ export class RoundManager {
     })
 
     await this.opts.cooldown.start(this.question.time)
-
-    this.acceptingAnswers = false
-    await this.appelerCrochet(this.crochets.cloture)
+    await this.cloturer()
 
     if (!this.started) {
       return
     }
 
     this.runStep(0)
+  }
+
+  /** IQ (SCRUM-31) : annonce la clôture, puis enregistre le lancement CLOSE. */
+  private async cloturer(): Promise<void> {
+    this.acceptingAnswers = false
+    this.clotureEnCours = true
+
+    if (this.started) {
+      this.opts.io.to(this.opts.gameId).emit(EVENTS.GAME.QUESTION_CLOSED, {
+        question: this.currentQuestion + 1,
+        raison: this.raisonCloture,
+      })
+    }
+
+    // Le crochet attend les réponses reçues à temps mais encore en cours d'écriture.
+    await this.appelerCrochet(this.crochets.cloture)
+    this.clotureEnCours = false
+    this.raisonCloture = RAISONS_CLOTURE.TEMPS_ECOULE
   }
 
   // ── Steps ────────────────────────────────────────────────────────────────
@@ -562,7 +605,13 @@ export class RoundManager {
   ): void {
     const player = this.opts.players.findById(socket.id)
 
-    if (!player || !this.acceptingAnswers) {
+    // IQ : une réponse de séance reçue avant la clôture (pointsFixes) compte
+    // même si son écriture en base finit pendant la clôture.
+    const recevable =
+      this.acceptingAnswers ||
+      (pointsFixes !== undefined && this.clotureEnCours)
+
+    if (!player || !recevable) {
       return
     }
 
@@ -631,7 +680,7 @@ export class RoundManager {
     )
 
     if (connected.length > 0 && everyoneAnswered) {
-      this.opts.cooldown.abort()
+      this.cloreQuestion(RAISONS_CLOTURE.TOUS_ONT_REPONDU)
     }
   }
 }

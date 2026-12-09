@@ -29,6 +29,7 @@ import Game from "@razzia/socket/services/game"
 import { getIo } from "@razzia/socket/services/io"
 import { obtenirQuiz } from "@razzia/socket/services/quiz"
 import Registry from "@razzia/socket/services/registry"
+import { attendreAuPlus } from "@razzia/socket/utils/attente"
 import { createInviteCode } from "@razzia/socket/utils/game"
 import { SECOND_MS } from "@razzia/socket/utils/sleep"
 
@@ -61,12 +62,25 @@ interface SeanceEnCours {
   } | null
   /** ClientId Razzia → participation en base, créée à la première réponse. */
   participations: Map<string, number>
+  /**
+   * SCRUM-31 : réponses reçues avant la clôture et pas encore écrites en base.
+   * La clôture les attend, pour qu'elles comptent dans le résultat de la question.
+   */
+  reponsesEnCours: Set<Promise<void>>
+  /** SCRUM-31 : lancement dont la clôture attend encore ces réponses. */
+  lancementEnCloture: number | null
 }
 
 /** Registre des séances ouvertes (Tableau 6). Perdu au redémarrage : reconstruction hors SCRUM-64. */
 const seancesOuvertes = new Map<number, SeanceEnCours>()
 
 const TENTATIVES_CODE = 20
+
+/**
+ * SCRUM-31 : attente maximale des réponses en cours d'écriture à la clôture.
+ * Au-delà, la question se ferme quand même : une base lente ne bloque pas la séance.
+ */
+export const ATTENTE_REPONSES_MAX_MS = 5000
 
 const codeLibre = async () => {
   const pris = new Set(
@@ -131,6 +145,8 @@ export const ouvrirSeance = async (
     questions: [],
     lancement: null,
     participations: new Map(),
+    reponsesEnCours: new Set(),
+    lancementEnCloture: null,
   })
 
   return {
@@ -304,7 +320,11 @@ const chargerBareme = async (idQuiz: number) => {
   }))
 }
 
-/** Lancement en base à l'ouverture et à la clôture de chaque question (CU 2.1, étapes 4 et 6). */
+/**
+ * Lancement en base à l'ouverture et à la clôture de chaque question (CU 2.1, étapes 4 et 6).
+ * La clôture (échéance, enseignant, tous ont répondu) refuse aussitôt les nouvelles
+ * réponses, attend celles déjà acceptées, puis passe le lancement en CLOSE (SCRUM-31).
+ */
 const crochetsLancement = (enCours: SeanceEnCours) => ({
   ouverture: async (indice: number) => {
     const q = enCours.questions.at(indice)
@@ -331,14 +351,34 @@ const crochetsLancement = (enCours: SeanceEnCours) => ({
   },
   cloture: async () => {
     const ouvert = enCours.lancement
+    const dateCloture = new Date()
 
     enCours.lancement = null
+    enCours.lancementEnCloture = ouvert?.idLancement ?? null
+
+    const toutesEcrites = await attendreAuPlus(
+      enCours.reponsesEnCours,
+      ATTENTE_REPONSES_MAX_MS,
+    )
+
+    enCours.lancementEnCloture = null
+
+    if (!toutesEcrites) {
+      console.warn(
+        `Clôture de la séance ${enCours.idSeance} : ${enCours.reponsesEnCours.size} réponse(s) encore en écriture, refusées.`,
+      )
+    }
 
     if (ouvert) {
       await getDb()
         .update(lancement)
-        .set({ statut: "CLOSE", dateCloture: new Date() })
-        .where(eq(lancement.idLancement, ouvert.idLancement))
+        .set({ statut: "CLOSE", dateCloture })
+        .where(
+          and(
+            eq(lancement.idLancement, ouvert.idLancement),
+            eq(lancement.statut, "OUVERTE"),
+          ),
+        )
     }
   },
 })

@@ -407,8 +407,9 @@ describe("quiz flow", () => {
     })
 
     await start()
+    // IQ (SCRUM-31) : la clôture est immédiate, sans attendre le tick du minuteur.
     game.advance()
-    await vi.advanceTimersByTimeAsync(TICK_MS)
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
     expect(events(MANAGER, EVENTS.MANAGER.AUTO_ADVANCE).at(-1)?.data).toEqual({
@@ -666,5 +667,139 @@ describe("manager grace period", () => {
     await vi.advanceTimersByTimeAsync(GRACE_MS)
 
     expect(onTimeout).not.toHaveBeenCalled()
+  })
+})
+
+describe("closing a question (IQ, SCRUM-31)", () => {
+  const questionClosed = (fake: ReturnType<typeof setup>, room: string) =>
+    fake.events(room, EVENTS.GAME.QUESTION_CLOSED).map((e) => e.data)
+
+  it("closes the question for everyone right away when the manager asks", async () => {
+    const partie = setup(createQuizz([createQuestion({ time: 30 })]))
+    const { game, sockets, status, start, events } = partie
+    const [alice] = sockets
+
+    await start()
+    game.selectAnswer(alice, [0])
+
+    const cooldownsBefore = events(game.gameId, EVENTS.GAME.COOLDOWN).length
+
+    expect(game.cloreQuestion()).toBe(true)
+    expect(game.accepteReponses).toBe(false)
+
+    // No timer tick needed: only pending promises are flushed.
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(questionClosed(partie, game.gameId)).toEqual([
+      { question: 1, raison: "ENSEIGNANT" },
+    ])
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
+    expect(status("alice")).toMatchObject({
+      name: STATUS.SHOW_RESULT,
+      data: { correct: true },
+    })
+    expect(status("bob")).toMatchObject({
+      name: STATUS.SHOW_RESULT,
+      data: { correct: false },
+    })
+
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(events(game.gameId, EVENTS.GAME.COOLDOWN)).toHaveLength(
+      cooldownsBefore,
+    )
+  })
+
+  it("ignores answers sent after the closing", async () => {
+    const { game, sockets, status, start } = setup(
+      createQuizz([createQuestion({ time: 30 })]),
+    )
+    const [alice] = sockets
+
+    await start()
+    game.cloreQuestion()
+    game.selectAnswer(alice, [0])
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("alice")?.data).toMatchObject({ correct: false })
+  })
+
+  it("does nothing more on a second request, so results are not skipped", async () => {
+    const partie = setup(createQuizz([createQuestion(), createQuestion()]))
+    const { game, status, start } = partie
+
+    await start()
+    game.cloreQuestion()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(game.cloreQuestion()).toBe(false)
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
+    expect(questionClosed(partie, game.gameId)).toHaveLength(1)
+  })
+
+  it("refuses to close a question that does not take answers yet", async () => {
+    const partie = setup(createQuizz([createQuestion()]))
+    const { game, manager } = partie
+
+    expect(game.cloreQuestion()).toBe(false)
+
+    void game.start(manager)
+    await vi.advanceTimersByTimeAsync(FIRST_QUESTION_DELAY_MS)
+
+    expect(partie.status(game.gameId)?.name).toBe(STATUS.SHOW_QUESTION)
+    expect(game.cloreQuestion()).toBe(false)
+    expect(questionClosed(partie, game.gameId)).toEqual([])
+  })
+
+  it.each([
+    {
+      raison: "TEMPS_ECOULE",
+      close: () => vi.advanceTimersByTimeAsync(10 * TICK_MS),
+    },
+    {
+      raison: "ENSEIGNANT",
+      close: (game: Game) => {
+        game.advance()
+
+        return vi.advanceTimersByTimeAsync(0)
+      },
+    },
+    {
+      raison: "TOUS_ONT_REPONDU",
+      close: (game: Game, sockets: ReturnType<typeof setup>["sockets"]) => {
+        sockets.forEach((socket) => {
+          game.selectAnswer(socket, [0])
+        })
+
+        return vi.advanceTimersByTimeAsync(0)
+      },
+    },
+  ])(
+    "tells everyone the question is closed ($raison)",
+    async ({ raison, close }) => {
+      const partie = setup(createQuizz([createQuestion()]))
+
+      await partie.start()
+      await close(partie.game, partie.sockets)
+
+      expect(questionClosed(partie, partie.game.gameId)).toEqual([
+        { question: 1, raison },
+      ])
+      expect(partie.status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
+    },
+  )
+
+  it("stops a game removed during a question without sending results", async () => {
+    const partie = setup(createQuizz([createQuestion()]))
+    const { game, status, start } = partie
+
+    await start()
+    game.dispose()
+    await vi.advanceTimersByTimeAsync(20 * TICK_MS)
+
+    expect(game.started).toBe(false)
+    expect(questionClosed(partie, game.gameId)).toEqual([])
+    expect(status("alice")?.name).not.toBe(STATUS.SHOW_RESULT)
+    expect(status(MANAGER)).toBeUndefined()
   })
 })

@@ -11,6 +11,8 @@ export const EVENTS = {
     RESET: "game:reset",
     UPDATE_QUESTION: "game:updateQuestion",
     PLAYER_ANSWER: "game:playerAnswer",
+    // IQ : la question en cours ne prend plus de réponse (SCRUM-31).
+    QUESTION_CLOSED: "game:questionClosed",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -38,7 +40,16 @@ export const EVENTS = {
     // IQ : ouverture d'un quiz dans une séance (CU 2.1, figure 12).
     OPEN_QUIZ: "manager:openQuiz",
     QUIZ_OPENED: "manager:quizOpened",
+    // IQ : clôture anticipée de la question par l'enseignant (SCRUM-31).
+    CLOSE_QUESTION: "manager:closeQuestion",
   },
+} as const
+
+/** IQ (SCRUM-31) : pourquoi une question ne prend plus de réponse. */
+export const RAISONS_CLOTURE = {
+  TEMPS_ECOULE: "TEMPS_ECOULE",
+  ENSEIGNANT: "ENSEIGNANT",
+  TOUS_ONT_REPONDU: "TOUS_ONT_REPONDU",
 } as const
 
 export const SESSION_ROLES = {

@@ -26,6 +26,7 @@ import {
 } from "@razzia/socket/services/seance"
 import { creerBaseTest } from "@razzia/socket/test/db"
 import { createFakeIo } from "@razzia/socket/test/fake-io"
+import * as attente from "@razzia/socket/utils/attente"
 
 const PDF = Buffer.from(
   [
@@ -355,5 +356,89 @@ describe("réponses à un QCM (CU 2.3)", () => {
     await repondre(razzia, socket, [0])
 
     expect(contexte.selectAnswer).toHaveBeenLastCalledWith(socket, [0])
+  })
+})
+
+describe("clôture d'une question (SCRUM-31)", () => {
+  it("attend une réponse reçue à temps avant de passer le lancement en CLOSE", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    await ouvrirQuestion()
+
+    // Admise tout de suite, écrite en base pendant la clôture.
+    const envoi = repondre(contexte.partie, lacle, [0, 2])
+
+    await fermerQuestion()
+
+    expect(
+      await lignes(
+        "SELECT l.statut, r.date_reponse <= l.date_cloture AS avant FROM reponse r JOIN lancement l USING (id_lancement)",
+      ),
+    ).toEqual([{ statut: "CLOSE", avant: true }])
+    expect(contexte.selectAnswer).toHaveBeenCalledWith(
+      lacle,
+      [0, 2],
+      expect.any(Number),
+    )
+
+    await envoi
+
+    expect(erreur(lacle)).toBeUndefined()
+  })
+
+  it("refuse et retire une réponse dont l'écriture finit après la clôture", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    // Base trop lente : la clôture n'attend plus la réponse.
+    vi.spyOn(attente, "attendreAuPlus").mockResolvedValue(false)
+    await ouvrirQuestion()
+
+    const envoi = repondre(contexte.partie, lacle, [0, 2])
+
+    await fermerQuestion()
+    await envoi
+
+    expect(erreur(lacle)).toBe("errors:reponse.tempsEcoule")
+    expect(contexte.selectAnswer).not.toHaveBeenCalled()
+    expect(await lignes("SELECT * FROM reponse")).toEqual([])
+    expect(await lignes("SELECT statut FROM lancement")).toEqual([
+      { statut: "CLOSE" },
+    ])
+  })
+
+  it("refuse une réponse arrivée pendant la clôture, sans rien écrire", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    await ouvrirQuestion()
+
+    const cloture = fermerQuestion()
+
+    await repondre(contexte.partie, lacle, [0])
+    await cloture
+
+    expect(erreur(lacle)).toBe("errors:reponse.tempsEcoule")
+    expect(await lignes("SELECT * FROM reponse")).toEqual([])
+  })
+
+  it("garde la date de la clôture anticipée si la séance se termine ensuite", async () => {
+    await ouvrirQuestion()
+    await fermerQuestion()
+
+    const [close] = await lignes("SELECT date_cloture FROM lancement")
+
+    await appel("/seances/1/fin")
+
+    expect(await lignes("SELECT date_cloture FROM lancement")).toEqual([close])
+  })
+
+  it("enregistre une clôture anticipée avant la clôture prévue", async () => {
+    await ouvrirQuestion()
+    await fermerQuestion()
+
+    expect(
+      await lignes(
+        "SELECT statut, date_cloture < date_cloture_prevue AS anticipee FROM lancement",
+      ),
+    ).toEqual([{ statut: "CLOSE", anticipee: true }])
   })
 })

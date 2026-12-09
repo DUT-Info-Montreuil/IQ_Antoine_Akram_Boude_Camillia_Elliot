@@ -4,8 +4,20 @@ import type {
   MEDIA_TYPES,
   QUESTION_TYPES,
   QUIZZ_MODES,
+  RAISONS_CLOTURE,
   SCORING_MODES,
 } from "@razzia/common/constants"
+
+/** IQ (SCRUM-31) : raison de la clôture d'une question. */
+export type RaisonCloture =
+  (typeof RAISONS_CLOTURE)[keyof typeof RAISONS_CLOTURE]
+
+/** IQ (SCRUM-31) : charge utile de game:questionClosed. */
+export interface QuestionClose {
+  /** Numéro de la question dans le quiz, à partir de 1. */
+  question: number
+  raison: RaisonCloture
+}
 
 export type QuizzMode = (typeof QUIZZ_MODES)[keyof typeof QUIZZ_MODES]
 
