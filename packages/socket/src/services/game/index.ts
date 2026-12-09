@@ -471,6 +471,11 @@ class Game {
     this.round.setCrochets(crochets)
   }
 
+  /** IQ (SCRUM-37) : podium de fin de quiz selon « afficher le classement » (E4). */
+  definirClassementFinal(afficher: boolean) {
+    this.round.setClassementFinal(afficher)
+  }
+
   /** IQ (SCRUM-33) : affichage après question réglé dans le quiz (E4). */
   definirAffichage(mode: ModeAffichage) {
     this.round.setAffichage(mode)

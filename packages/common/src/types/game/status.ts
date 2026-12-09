@@ -58,6 +58,8 @@ export interface CommonStatusDataMap {
     subject: string
     top: Array<Pick<Player, "username" | "points">>
     rank?: number
+    /** IQ (SCRUM-37) : « afficher le classement » décoché dans E4, top vide. */
+    classementMasque?: boolean
   }
   SUMMARY: { subject: string; totalPlayers: number; totalQuestions: number }
 }

@@ -1,10 +1,10 @@
 import type { SocketHandler } from "@razzia/socket/handlers/types"
 import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
 import { DomainError } from "@razzia/socket/services/errors"
-import { ouvrirQuiz } from "@razzia/socket/services/seance"
+import { ouvrirQuiz, terminerQuiz } from "@razzia/socket/services/seance"
 import { withManagerGame } from "@razzia/socket/utils/game"
 
-/** Événements IQ de la séance (Tableau 35) : manager:openQuiz, manager:closeQuestion. */
+/** Événements IQ de la séance (Tableau 35) : manager:openQuiz, manager:closeQuestion, manager:endQuiz. */
 export const seanceSocketHandlers: SocketHandler = ({ socket }) => {
   socket.on(EVENTS.MANAGER.OPEN_QUIZ, (message) => {
     ouvrirQuiz(message, socket.data)
@@ -43,5 +43,29 @@ export const seanceSocketHandlers: SocketHandler = ({ socket }) => {
     withManagerGame(gameId, socket, (game) => {
       game.cloreQuestion()
     })
+  })
+
+  /**
+   * SCRUM-37 : fin du quiz de séance. L'enseignant reçoit manager:quizEnded,
+   * les étudiants game:quizEnded ; ils restent inscrits pour le quiz suivant.
+   */
+  socket.on(EVENTS.MANAGER.END_QUIZ, (message) => {
+    terminerQuiz(message, socket.data)
+      .then((fin) => {
+        socket.emit(EVENTS.MANAGER.QUIZ_ENDED, fin)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DomainError) {
+          socket.emit(EVENTS.GAME.ERROR_MESSAGE, error.key)
+
+          return
+        }
+
+        console.error("manager:endQuiz:", error)
+        socket.emit(
+          EVENTS.GAME.ERROR_MESSAGE,
+          "errors:seance.finQuizImpossible",
+        )
+      })
   })
 }

@@ -1533,3 +1533,51 @@ describe("student result and rank from the database (IQ, SCRUM-36)", () => {
     })
   })
 })
+
+describe("final leaderboard (IQ, SCRUM-37)", () => {
+  const finir = async (afficher?: boolean) => {
+    const ctx = setup(createQuizz([createQuestion()]))
+
+    if (afficher !== undefined) {
+      ctx.game.definirClassementFinal(afficher)
+    }
+
+    await ctx.start()
+    ctx.game.selectAnswer(ctx.sockets[0], [0])
+    ctx.game.selectAnswer(ctx.sockets[1], [1])
+    await vi.advanceTimersByTimeAsync(0)
+    ctx.game.advance()
+
+    return ctx
+  }
+
+  it("shows the podium by default, without the hidden flag", async () => {
+    const { status } = await finir()
+
+    expect(status(MANAGER)).toEqual({
+      name: STATUS.FINISHED,
+      data: {
+        subject: expect.any(String) as string,
+        top: [
+          { username: "Alice", points: expect.any(Number) as number },
+          { username: "Bob", points: 0 },
+        ],
+      },
+    })
+  })
+
+  it("sends no name when the leaderboard is hidden, but keeps each student's rank", async () => {
+    const { status } = await finir(false)
+
+    expect(status(MANAGER)?.data).toMatchObject({
+      top: [],
+      classementMasque: true,
+    })
+    expect(status("alice")?.data).toMatchObject({
+      top: [],
+      rank: 1,
+      classementMasque: true,
+    })
+    expect(status("bob")?.data).toMatchObject({ top: [], rank: 2 })
+  })
+})

@@ -29,7 +29,8 @@
     "ticketDejaUtilise": "This sign-in link was already used: enter the code again",
     "rejoindreImpossible": "Unable to join the session, please try again",
     "tropDeTentatives": "Too many wrong codes: please wait a minute",
-    "lancementImpossible": "The question could not be started: click Next to try again"
+    "lancementImpossible": "The question could not be started: click Next to try again",
+    "finQuizImpossible": "Unable to end the quiz, try again"
   },
   "api": {
     "notFound": "Żądany zasób nie istnieje",
