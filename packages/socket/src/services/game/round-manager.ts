@@ -30,6 +30,7 @@ import {
 import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
+  calculerRangs,
   countAnswers,
   scoreQuestion,
   type ScoredPlayer,
@@ -78,6 +79,14 @@ interface RoundStep {
 export interface CrochetsQuestion {
   ouverture?: (_indice: number, _echeance?: Date) => Promise<void>
   cloture?: (_indice: number) => Promise<void>
+}
+
+/** IQ : réponse de séance notée par ScoreService (SCRUM-28, SCRUM-32). */
+export interface ReponseNotee {
+  /** Points de classement, ceux écrits en base. */
+  points: number
+  /** Temps mis à répondre, mesuré à la réception de la réponse. */
+  tempsReponseMs: number
 }
 
 export type StatutEnvoye = {
@@ -606,6 +615,9 @@ export class RoundManager {
 
     this.opts.players.replace(sortedPlayers)
 
+    // IQ (SCRUM-32) : ex æquo départagés au temps cumulé ; égalité parfaite = même rang.
+    const rangs = calculerRangs(sortedPlayers)
+
     sortedPlayers.forEach((player, index) => {
       const aheadPlayer = sortedPlayers[index - 1]
 
@@ -614,7 +626,7 @@ export class RoundManager {
         message: player.lastCorrect ? "game:correct" : "game:wrong",
         points: player.lastPoints,
         myPoints: player.points,
-        rank: index + 1,
+        rank: rangs[index],
         aheadOfMe: aheadPlayer ? aheadPlayer.username : null,
       })
     })
@@ -665,6 +677,9 @@ export class RoundManager {
     const finalPlayers = this.isSurvey()
       ? this.opts.players.getAll()
       : this.leaderboard
+    const rangsFinaux = this.isSurvey()
+      ? finalPlayers.map((_, index) => index + 1)
+      : calculerRangs(finalPlayers)
 
     this.opts.onGameFinished({
       id: `${Date.now()}-${nanoid(8)}`,
@@ -674,7 +689,7 @@ export class RoundManager {
       players: finalPlayers.map((player, index) => ({
         username: player.username,
         points: player.points,
-        rank: index + 1,
+        rank: rangsFinaux[index],
       })),
       questions: this.questionsHistory,
     })
@@ -698,7 +713,7 @@ export class RoundManager {
       this.opts.send(player.id, STATUS.FINISHED, {
         subject: this.opts.quizz.subject,
         top,
-        rank: index + 1,
+        rank: rangsFinaux[index],
       })
     })
   }
@@ -725,13 +740,13 @@ export class RoundManager {
     return [Math.min(options.max, Math.max(options.min, value))]
   }
 
-  // IQ : `pointsFixes` = points de classement déjà calculés par ScoreService.
-  selectAnswer(
-    socket: Socket,
-    answerIds: number[],
-    pointsFixes?: number,
-  ): void {
+  /**
+   * IQ : `fixe` = réponse de séance déjà notée par ScoreService : ses points de
+   * classement (ceux de la base) et son temps de réponse (SCRUM-32).
+   */
+  selectAnswer(socket: Socket, answerIds: number[], fixe?: ReponseNotee): void {
     const player = this.opts.players.findById(socket.id)
+    const pointsFixes = fixe?.points
 
     // IQ : une réponse de séance reçue avant la clôture (pointsFixes) compte
     // même si son écriture en base finit pendant la clôture.
@@ -778,6 +793,9 @@ export class RoundManager {
       answerIds: submitted,
       points,
       pointsFixes: pointsFixes !== undefined,
+      // IQ (SCRUM-32) : départage des ex æquo au temps cumulé.
+      tempsReponseMs:
+        fixe?.tempsReponseMs ?? Math.max(0, Date.now() - this.startTime),
     })
 
     this.opts.send(socket.id, STATUS.WAIT, {

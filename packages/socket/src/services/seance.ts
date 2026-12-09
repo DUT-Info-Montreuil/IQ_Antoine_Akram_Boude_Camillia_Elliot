@@ -394,6 +394,8 @@ const chargerBareme = async (idQuiz: number) => {
     pointsMax: q.pointsMax,
     dureeMs: dureeSecondes(q.dureeSecondes) * SECOND_MS,
     modeScore: q.options.modeScore,
+    // SCRUM-32 : retirée au classement pour une mauvaise réponse (ScoreService la borne).
+    penalite: q.options.penalite,
     propositions: propositions
       .filter((p) => p.idQuestion === q.idQuestion)
       .map(({ idProposition, points, estCorrecte }) => ({

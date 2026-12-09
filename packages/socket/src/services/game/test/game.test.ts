@@ -1121,3 +1121,78 @@ describe("launching a question (IQ, SCRUM-27)", () => {
     expect(events("carol", EVENTS.GAME.UPDATE_QUESTION)).toEqual([])
   })
 })
+
+describe("score and rank (IQ, SCRUM-32)", () => {
+  it("shows each player the session points as stored, penalty included", async () => {
+    const { game, sockets, start, status } = setup(
+      createQuizz([createQuestion({ time: 30 })]),
+    )
+    const [alice, bob] = sockets
+
+    await start()
+    game.selectAnswer(alice, [0], { points: 1624, tempsReponseMs: 11_280 })
+    game.selectAnswer(bob, [1], { points: -150, tempsReponseMs: 4000 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("alice")?.data).toMatchObject({
+      correct: true,
+      points: 1624,
+      myPoints: 1624,
+      rank: 1,
+    })
+    expect(status("bob")?.data).toMatchObject({
+      correct: false,
+      points: -150,
+      myPoints: 0,
+      rank: 2,
+      aheadOfMe: "Alice",
+    })
+  })
+
+  it("ranks the faster player first on equal points, and shares a perfect tie", async () => {
+    const { game, sockets, start, status } = setup(
+      createQuizz([createQuestion({ time: 30 })]),
+      ["Alice", "Bob", "Carol"],
+    )
+    const [alice, bob, carol] = sockets
+
+    await start()
+    game.selectAnswer(alice, [0], { points: 1500, tempsReponseMs: 9000 })
+    game.selectAnswer(bob, [0], { points: 1500, tempsReponseMs: 2000 })
+    game.selectAnswer(carol, [0], { points: 1500, tempsReponseMs: 9000 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("bob")?.data).toMatchObject({ rank: 1, aheadOfMe: null })
+    expect(status("alice")?.data).toMatchObject({ rank: 2 })
+    expect(status("carol")?.data).toMatchObject({ rank: 2 })
+  })
+
+  it("uses the cumulated time for the final ranks too", async () => {
+    const { game, sockets, start, status, reachAnswers } = setup(
+      createQuizz([createQuestion({ time: 30 }), createQuestion({ time: 30 })]),
+    )
+    const [alice, bob] = sockets
+
+    await start()
+    game.selectAnswer(alice, [0], { points: 1000, tempsReponseMs: 3000 })
+    game.selectAnswer(bob, [0], { points: 1000, tempsReponseMs: 5000 })
+    await vi.advanceTimersByTimeAsync(0)
+    game.advance()
+    game.advance()
+    await reachAnswers(createQuestion({ time: 30 }), false)
+    game.selectAnswer(alice, [0], { points: 500, tempsReponseMs: 9000 })
+    game.selectAnswer(bob, [0], { points: 500, tempsReponseMs: 1000 })
+    await vi.advanceTimersByTimeAsync(0)
+    game.advance()
+
+    // Same points (1 500): Bob 6 s in all, Alice 12 s.
+    expect(status("bob")).toMatchObject({
+      name: STATUS.FINISHED,
+      data: { rank: 1 },
+    })
+    expect(status("alice")).toMatchObject({
+      name: STATUS.FINISHED,
+      data: { rank: 2 },
+    })
+  })
+})

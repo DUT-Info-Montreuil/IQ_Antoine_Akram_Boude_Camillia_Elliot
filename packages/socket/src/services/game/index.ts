@@ -21,6 +21,7 @@ import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
   type CrochetsQuestion,
+  type ReponseNotee,
   RoundManager,
   type StatutEnvoye,
 } from "@razzia/socket/services/game/round-manager"
@@ -455,8 +456,8 @@ class Game {
     await this.round.start(socket)
   }
 
-  selectAnswer(socket: Socket, answerIds: number[], pointsFixes?: number) {
-    this.round.selectAnswer(socket, answerIds, pointsFixes)
+  selectAnswer(socket: Socket, answerIds: number[], fixe?: ReponseNotee) {
+    this.round.selectAnswer(socket, answerIds, fixe)
   }
 
   /** IQ : vrai pendant la fenêtre de réponse d'une question. */
