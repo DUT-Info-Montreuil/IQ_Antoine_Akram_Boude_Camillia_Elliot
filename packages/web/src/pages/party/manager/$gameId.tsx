@@ -20,8 +20,11 @@ import {
 import { createStatus } from "@razzia/web/features/game/utils/createStatus"
 import AnnonceQuestion from "@razzia/web/features/seance/components/AnnonceQuestion"
 import QuestionEnCours from "@razzia/web/features/seance/components/QuestionEnCours"
+import ResultatQuestion from "@razzia/web/features/seance/components/ResultatQuestion"
 import SalleAttente from "@razzia/web/features/seance/components/SalleAttente"
 import { contexteSeanceSchema } from "@razzia/web/features/seance/contexte"
+import { useResultatSeance } from "@razzia/web/features/seance/hooks/useResultatSeance"
+import { statistiquesDepuisReponses } from "@razzia/web/features/seance/resultat"
 
 const ManagerGamePage = () => {
   const navigate = useNavigate()
@@ -41,7 +44,14 @@ const ManagerGamePage = () => {
 
   useSocketConnection()
 
+  // IQ (SCRUM-33) : résultat après la question en séance (E5b).
+  const resultat = useResultatSeance(contexte, gameId)
+
   useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
+    if (resultat.intercepter(name, data)) {
+      return
+    }
+
     if (name in GAME_STATE_COMPONENTS_MANAGER) {
       updateManager({ status: createStatus(name, data) })
     }
@@ -223,6 +233,23 @@ const ManagerGamePage = () => {
         duree={status.data.time}
         totalJoueurs={status.data.totalPlayer}
         {...projection}
+      />
+    )
+  }
+
+  if (contexte.seance && status.name === STATUS.SHOW_RESPONSES) {
+    return (
+      <ResultatQuestion
+        question={status.data.question}
+        propositions={status.data.answers}
+        statistiques={statistiquesDepuisReponses(
+          status.data,
+          resultat.nbReponses,
+        )}
+        connectes={resultat.connectes || joueurs.length}
+        avecStatistiques={resultat.avecStatistiques}
+        onClassement={resultat.avancer}
+        onSuivante={resultat.questionSuivante}
       />
     )
   }

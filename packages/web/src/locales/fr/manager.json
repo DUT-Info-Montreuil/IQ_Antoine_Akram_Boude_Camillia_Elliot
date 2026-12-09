@@ -151,7 +151,17 @@
     "reponsesRecues": "/ {{total}} réponses",
     "tempsRestant": "{{secondes}} secondes restantes",
     "lectureEnCours": "Les réponses s'ouvrent dans {{secondes}} s",
-    "minuteurServeur": "le minuteur du serveur fait foi"
+    "minuteurServeur": "le minuteur du serveur fait foi",
+    "resultatsNumero": "Question {{numero}} / {{total}} · Résultats",
+    "reponsesSurConnectes": "{{nb}} réponse(s) sur {{total}} connecté(s)",
+    "bonneReponse": "Bonne réponse",
+    "pourcentage": "{{valeur}} %",
+    "statistiquesAnonymes": "Statistiques anonymes : aucun nom ni pseudo n'est affiché à l'écran.",
+    "dansLeMille": "ont mis dans le mille",
+    "resultatTelephone": "Chaque étudiant voit son propre résultat sur son téléphone",
+    "afficherClassement": "Afficher le classement",
+    "questionSuivante": "Question suivante",
+    "terminerQuiz": "Terminer le quiz"
   },
   "quiz": {
     "quiz": "Quiz",

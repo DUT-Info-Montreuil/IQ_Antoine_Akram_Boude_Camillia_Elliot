@@ -154,7 +154,17 @@
     "reponsesRecues": "/ {{total}} answers",
     "tempsRestant": "{{secondes}} seconds left",
     "lectureEnCours": "Answers open in {{secondes}} s",
-    "minuteurServeur": "the server timer is authoritative"
+    "minuteurServeur": "the server timer is authoritative",
+    "resultatsNumero": "Question {{numero}} / {{total}} · Results",
+    "reponsesSurConnectes": "{{nb}} answer(s) from {{total}} connected",
+    "bonneReponse": "Correct answer",
+    "pourcentage": "{{valeur}}%",
+    "statistiquesAnonymes": "Anonymous statistics: no name or nickname is shown on screen.",
+    "dansLeMille": "hit the bullseye",
+    "resultatTelephone": "Each student sees their own result on their phone",
+    "afficherClassement": "Show the leaderboard",
+    "questionSuivante": "Next question",
+    "terminerQuiz": "End the quiz"
   },
   "quiz": {
     "quiz": "Quiz",
