@@ -64,5 +64,7 @@
   },
   "showQrCode": "QR kodunu göster",
   "streak": "Doğru cevap serisi",
-  "pinDigit": "PIN'in {{position}}. rakamı"
+  "pinDigit": "PIN'in {{position}}. rakamı",
+  "questionClose": "Time's up: the question is closed",
+  "questionCloseEnseignant": "The teacher closed the question"
 }

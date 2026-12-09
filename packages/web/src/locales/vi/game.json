@@ -65,5 +65,7 @@
   },
   "showQrCode": "Hiện mã QR",
   "streak": "Chuỗi trả lời đúng",
-  "pinDigit": "Chữ số {{position}} của mã PIN"
+  "pinDigit": "Chữ số {{position}} của mã PIN",
+  "questionClose": "Time's up: the question is closed",
+  "questionCloseEnseignant": "The teacher closed the question"
 }

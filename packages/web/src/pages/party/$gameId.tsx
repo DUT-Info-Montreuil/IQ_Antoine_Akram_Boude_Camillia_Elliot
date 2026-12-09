@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
 import { useEffect, useRef } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
-import { EVENTS } from "@razzia/common/constants"
-import { STATUS } from "@razzia/common/types/game/status"
+import { EVENTS, RAISONS_CLOTURE } from "@razzia/common/constants"
+import { STATUS, type StatusDataMap } from "@razzia/common/types/game/status"
 import GameWrapper from "@razzia/web/features/game/components/GameWrapper"
 import {
   socketClient,
@@ -17,7 +17,12 @@ import {
   GAME_STATE_COMPONENTS,
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
-import { createStatus } from "@razzia/web/features/game/utils/createStatus"
+import {
+  createStatus,
+  type Status,
+} from "@razzia/web/features/game/utils/createStatus"
+
+const DELAI_CLOTURE_MS = 2000
 
 const PlayerGamePage = () => {
   const navigate = useNavigate()
@@ -27,6 +32,10 @@ const PlayerGamePage = () => {
   const { setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const syncedRef = useRef(false)
+  const statutDiffere = useRef<Status<StatusDataMap> | null>(null)
+  const minuteurCloture = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // Instant jusqu'auquel l'écran de clôture reste affiché.
+  const finCloture = useRef(0)
 
   useSocketConnection()
 
@@ -87,6 +96,10 @@ const PlayerGamePage = () => {
       player,
       currentQuestion,
     }) => {
+      // L'état du serveur fait foi : on oublie un statut différé par la clôture.
+      clearTimeout(minuteurCloture.current)
+      statutDiffere.current = null
+      finCloture.current = 0
       updatePlayer({
         gameId: reconnectGameId,
         gameMode,
@@ -97,10 +110,48 @@ const PlayerGamePage = () => {
     },
   )
 
-  useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
-    if (name in GAME_STATE_COMPONENTS) {
-      updatePlayer({ status: createStatus(name, data) })
+  // IQ (SCRUM-31) : un étudiant encore sur la question voit l'écran de
+  // clôture au moins DELAI_CLOTURE_MS avant le résultat.
+  useEffect(() => () => clearTimeout(minuteurCloture.current), [])
+
+  useEvent(EVENTS.GAME.QUESTION_CLOSED, ({ raison }) => {
+    if (usePlayerStore.getState().status?.name !== STATUS.SELECT_ANSWER) {
+      return
     }
+
+    finCloture.current = Date.now() + DELAI_CLOTURE_MS
+    updatePlayer({
+      status: createStatus(STATUS.WAIT, {
+        text:
+          raison === RAISONS_CLOTURE.ENSEIGNANT
+            ? "game:questionCloseEnseignant"
+            : "game:questionClose",
+      }),
+    })
+  })
+
+  useEvent(EVENTS.GAME.STATUS, ({ name, data }) => {
+    if (!(name in GAME_STATE_COMPONENTS)) {
+      return
+    }
+
+    const statut: Status<StatusDataMap> = createStatus(name, data)
+    const reste = finCloture.current - Date.now()
+
+    if (reste <= 0) {
+      updatePlayer({ status: statut })
+
+      return
+    }
+
+    if (!statutDiffere.current) {
+      minuteurCloture.current = setTimeout(() => {
+        updatePlayer({ status: statutDiffere.current })
+        statutDiffere.current = null
+      }, reste)
+    }
+
+    statutDiffere.current = statut
   })
 
   useEvent(EVENTS.GAME.RESET, (message) => {
