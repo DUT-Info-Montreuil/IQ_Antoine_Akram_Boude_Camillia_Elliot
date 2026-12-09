@@ -5,6 +5,8 @@ import type {
 } from "@razzia/web/features/quiz/types"
 import {
   changerType,
+  compatibleRe2,
+  contientAccents,
   evaluerReponseLibre,
   formaterDuree,
   nettoyerQuestion,
@@ -174,6 +176,76 @@ describe("validerQuiz — réponse libre", () => {
     })
 
     expect(validerQuiz(quizAvec(q))).toEqual([])
+  })
+})
+
+describe("réponse libre : compatibilité RE2 et accents", () => {
+  it("accepte les expressions que RE2 sait compiler", () => {
+    for (const motif of [
+      "^paris$",
+      "(ny|new york)",
+      "\\d{4}",
+      "[a-z]+",
+      "[(?=]",
+      "\\(\\?=",
+      "\\\\1",
+    ]) {
+      expect(compatibleRe2(motif)).toBe(true)
+    }
+  })
+
+  it("refuse les assertions et les références arrière", () => {
+    for (const motif of [
+      "(?=a)",
+      "(?!a)",
+      "(?<=a)",
+      "(?<!a)",
+      "(a)\\1",
+      "(?<x>a)\\k<x>",
+    ]) {
+      expect(compatibleRe2(motif)).toBe(false)
+    }
+  })
+
+  it("refuse une expression non supportée sur le bon chemin, après vide et invalide", () => {
+    const q = question({
+      type: "LIBRE",
+      expressions: [
+        { motif: "^paris$", points: 1000 },
+        { motif: "(ny|new york)", points: 500 },
+        { motif: "", points: 100 },
+        { motif: "(?=a", points: 100 },
+        { motif: "^(?=a)", points: 100 },
+        { motif: "(a)\\1", points: 100 },
+      ],
+    })
+
+    expect(validerQuiz(quizAvec(q))).toEqual([
+      {
+        chemin: ["questions", 0, "expressions", 2, "motif"],
+        cle: "errors:quiz.expressionVide",
+      },
+      {
+        chemin: ["questions", 0, "expressions", 3, "motif"],
+        cle: "errors:quiz.expressionInvalide",
+      },
+      {
+        chemin: ["questions", 0, "expressions", 4, "motif"],
+        cle: "errors:quiz.expressionNonSupportee",
+      },
+      {
+        chemin: ["questions", 0, "expressions", 5, "motif"],
+        cle: "errors:quiz.expressionNonSupportee",
+      },
+    ])
+  })
+
+  it("repère les lettres accentuées d'un motif", () => {
+    expect(contientAccents("café")).toBe(true)
+    expect(contientAccents("élève")).toBe(true)
+    expect(contientAccents("cafe")).toBe(false)
+    expect(contientAccents("\\d+")).toBe(false)
+    expect(contientAccents("^paris$")).toBe(false)
   })
 })
 

@@ -155,6 +155,7 @@
     "tropDExpressions": "A question has at most 10 expressions",
     "expressionVide": "The expression cannot be empty",
     "expressionInvalide": "Invalid regular expression",
+    "expressionNonSupportee": "This syntax is not supported: no (?=…), (?!…), (?<=…), (?<!…) or \\1",
     "delaiHorsLimites": "The reading delay must be between {{delaiMin}} and {{delaiMax}} seconds",
     "categorieTropLongue": "The category is at most {{categorieMax}} characters",
     "noteTropLongue": "The note is at most {{noteMax}} characters",
