@@ -8,6 +8,7 @@ import {
 } from "@razzia/socket/services/participation"
 import Registry from "@razzia/socket/services/registry"
 import { repondre } from "@razzia/socket/services/reponse"
+import { seanceDeLaPartie, terminerQuiz } from "@razzia/socket/services/seance"
 import { withManagerGame, withPlayerGame } from "@razzia/socket/utils/game"
 import { getClientId } from "@razzia/socket/utils/socket"
 
@@ -163,10 +164,25 @@ export const gameSocketHandlers = ({ io, socket }: SocketContext) => {
   socket.on(EVENTS.MANAGER.LEAVE, ({ gameId }) => {
     const game = registry.getManagerGame(gameId, clientId)
 
-    if (game) {
-      console.log(`Manager left game ${game.inviteCode}`)
-      handleManagerLeave(game)
+    if (!game) {
+      return
     }
+
+    console.log(`Manager left game ${game.inviteCode}`)
+
+    // IQ (SCRUM-37) : quitter une partie de séance la termine proprement ; les
+    // étudiants restent dans la séance au lieu d'être renvoyés à l'accueil.
+    if (seanceDeLaPartie(game.gameId)) {
+      terminerQuiz({ gameId: game.gameId }, socket.data).catch(
+        (error: unknown) => {
+          console.error("manager:leave d'une partie de séance :", error)
+        },
+      )
+
+      return
+    }
+
+    handleManagerLeave(game)
   })
 
   socket.on(EVENTS.PLAYER.LEAVE, ({ gameId }) => {

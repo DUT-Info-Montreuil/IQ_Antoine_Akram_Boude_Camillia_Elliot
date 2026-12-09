@@ -13,6 +13,8 @@ export const EVENTS = {
     PLAYER_ANSWER: "game:playerAnswer",
     // IQ : la question en cours ne prend plus de réponse (SCRUM-31).
     QUESTION_CLOSED: "game:questionClosed",
+    // IQ (SCRUM-37) : quiz de séance terminé, en attente du suivant.
+    QUIZ_ENDED: "game:quizEnded",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -44,6 +46,9 @@ export const EVENTS = {
     QUIZ_OPENED: "manager:quizOpened",
     // IQ : clôture anticipée de la question par l'enseignant (SCRUM-31).
     CLOSE_QUESTION: "manager:closeQuestion",
+    // IQ (SCRUM-37) : fin du quiz de séance, retour à la présentation.
+    END_QUIZ: "manager:endQuiz",
+    QUIZ_ENDED: "manager:quizEnded",
   },
 } as const
 

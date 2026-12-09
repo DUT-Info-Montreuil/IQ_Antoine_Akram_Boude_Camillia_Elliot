@@ -145,6 +145,8 @@ export class RoundManager {
   private affichage: ModeAffichage | null = null
   // IQ (SCRUM-33) : répartition lue en base à la clôture de la question.
   private repartitionBase: RepartitionReponses | null = null
+  // IQ (SCRUM-37) : podium de fin de quiz (« afficher le classement », E4).
+  private classementFinal = true
   // IQ (SCRUM-36) : scores relus en base à la clôture de la question.
   private scoresBase: Map<string, ScoreEnBase> | null = null
 
@@ -282,6 +284,11 @@ export class RoundManager {
 
   setCrochets(crochets: CrochetsQuestion): void {
     this.crochets = crochets
+  }
+
+  /** IQ (SCRUM-37) : montrer ou non le podium à la fin du quiz. */
+  setClassementFinal(afficher: boolean): void {
+    this.classementFinal = afficher
   }
 
   /** IQ (SCRUM-33) : ce que le projecteur montre après chaque question. */
@@ -850,13 +857,19 @@ export class RoundManager {
       return
     }
 
-    const top = this.leaderboard
-      .slice(0, 3)
-      .map(({ username, points }) => ({ username, points }))
+    // IQ (SCRUM-37) : classement masqué, aucun nom n'est envoyé ; chaque
+    // étudiant garde son propre rang.
+    const top = this.classementFinal
+      ? this.leaderboard
+          .slice(0, 3)
+          .map(({ username, points }) => ({ username, points }))
+      : []
+    const masque = this.classementFinal ? {} : { classementMasque: true }
 
     this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
       subject: this.opts.quizz.subject,
       top,
+      ...masque,
     })
 
     this.leaderboard.forEach((player, index) => {
@@ -864,6 +877,7 @@ export class RoundManager {
         subject: this.opts.quizz.subject,
         top,
         rank: rangsFinaux[index],
+        ...masque,
       })
     })
   }

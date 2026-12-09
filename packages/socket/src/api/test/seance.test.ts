@@ -1,17 +1,30 @@
 import type { PGlite } from "@electric-sql/pglite"
 import fs from "fs"
 import { StatusCodes } from "http-status-codes"
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
+import type { SessionRole } from "@razzia/common/types/auth"
 import type { Socket } from "@razzia/common/types/game/socket"
 import type { QuestionSaisie, QuizSaisie } from "@razzia/common/validators/quiz"
 import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
 import { app } from "@razzia/socket/app"
+import { gameSocketHandlers } from "@razzia/socket/handlers/game"
+import { seanceSocketHandlers } from "@razzia/socket/handlers/seance"
 import { mintToken } from "@razzia/socket/services/auth"
 import { getPath } from "@razzia/socket/services/config"
+import Game from "@razzia/socket/services/game"
 import { setIo } from "@razzia/socket/services/io"
 import Registry from "@razzia/socket/services/registry"
 import {
   ouvrirQuiz,
+  terminerQuiz,
   viderSeancesOuvertes,
 } from "@razzia/socket/services/seance"
 import { creerBaseTest } from "@razzia/socket/test/db"
@@ -325,5 +338,180 @@ describe("POST /api/seances/{id}/fin (CU 2.1, étape 8)", () => {
       StatusCodes.CONFLICT,
     )
     expect((await appel("/seances/9/fin")).status).toBe(StatusCodes.NOT_FOUND)
+  })
+})
+
+describe("manager:endQuiz (SCRUM-37)", () => {
+  /** Faux socket qui garde les écouteurs posés par les gestionnaires. */
+  const socketEcoute = (clientId: string, role: SessionRole) => {
+    const ecouteurs = new Map<string, (_message: unknown) => void>()
+    const socket = contexte.fake.createSocket(`socket-${clientId}`, clientId)
+
+    socket.data.role = role
+    Object.assign(socket, {
+      on: (evenement: string, ecouteur: (_message: unknown) => void) => {
+        ecouteurs.set(evenement, ecouteur)
+      },
+    })
+    gameSocketHandlers({ io: contexte.fake.io, socket })
+    seanceSocketHandlers({ io: contexte.fake.io, socket })
+
+    return {
+      socket,
+      emettre: (evenement: string, message: unknown) =>
+        ecouteurs.get(evenement)?.(message),
+    }
+  }
+  const attendre = () =>
+    new Promise((fin) => {
+      setTimeout(fin, 0)
+    })
+  const statutsSeance = async () =>
+    (await contexte.base.query("SELECT statut FROM seance")).rows
+
+  it("ferme la partie, prévient les étudiants sans les renvoyer à l'accueil et garde la séance ouverte", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+    const socket = etudiant("lacle")
+
+    Registry.getInstance().getGameById(gameId)?.join(socket, "LaClé")
+
+    expect(await terminerQuiz({ gameId }, ANIMATEUR)).toEqual({
+      idSeance,
+      gameId,
+    })
+    expect(Registry.getInstance().getGameById(gameId)).toBeUndefined()
+    expect(
+      contexte.fake.lastEvent(gameId, EVENTS.GAME.QUIZ_ENDED)?.data,
+    ).toEqual({ idSeance })
+    expect(contexte.fake.lastEvent(gameId, EVENTS.GAME.RESET)).toBeUndefined()
+    expect(await statutsSeance()).toEqual([{ statut: "OUVERTE" }])
+
+    // L'étudiant est inscrit d'office au quiz suivant.
+    const suivant = await ouvrirQuiz({ idSeance, idQuiz: 2 }, ANIMATEUR)
+
+    expect(
+      Registry.getInstance()
+        .getGameById(suivant.gameId)
+        ?.players.map((p) => p.username),
+    ).toEqual(["LaClé"])
+  })
+
+  it("clôt en base la question encore ouverte", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const setCrochets = vi.spyOn(Game.prototype, "setCrochets")
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+    const [crochets] = setCrochets.mock.calls.at(-1) ?? []
+
+    await crochets?.ouverture?.(0)
+
+    expect(
+      (await contexte.base.query("SELECT statut FROM lancement")).rows,
+    ).toEqual([{ statut: "OUVERTE" }])
+
+    await terminerQuiz({ gameId }, ANIMATEUR)
+
+    expect(
+      (
+        await contexte.base.query(
+          "SELECT statut, date_cloture IS NOT NULL AS close FROM lancement",
+        )
+      ).rows,
+    ).toEqual([{ statut: "CLOSE", close: true }])
+  })
+
+  it.each([
+    {
+      cas: "l'émetteur est un étudiant",
+      emetteur: { clientId: "manager", role: SESSION_ROLES.PLAYER },
+      cle: "errors:seance.nonAutorise",
+    },
+    {
+      cas: "l'émetteur n'est pas l'animateur",
+      emetteur: { clientId: "autre", role: SESSION_ROLES.MANAGER },
+      cle: "errors:seance.nonAutorise",
+    },
+  ])("refuse si $cas, sans fermer la partie", async ({ emetteur, cle }) => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+
+    await expect(terminerQuiz({ gameId }, emetteur)).rejects.toMatchObject({
+      key: cle,
+    })
+    expect(Registry.getInstance().getGameById(gameId)).toBeDefined()
+  })
+
+  it("refuse une partie inconnue, déjà terminée ou hors séance", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+
+    await terminerQuiz({ gameId }, ANIMATEUR)
+
+    await expect(terminerQuiz({ gameId }, ANIMATEUR)).rejects.toMatchObject({
+      key: "errors:seance.introuvable",
+    })
+    await expect(
+      terminerQuiz({ gameId: "inconnue" }, ANIMATEUR),
+    ).rejects.toMatchObject({ key: "errors:seance.introuvable" })
+  })
+
+  it("laisse terminer la séance ensuite (TERMINEE en base)", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+
+    await terminerQuiz({ gameId }, ANIMATEUR)
+
+    expect((await appel(`/seances/${idSeance}/fin`)).status).toBe(
+      StatusCodes.OK,
+    )
+    expect(await statutsSeance()).toEqual([{ statut: "TERMINEE" }])
+  })
+
+  it("répond à l'enseignant par manager:quizEnded, ou par une erreur", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+    const enseignant = socketEcoute("manager", SESSION_ROLES.MANAGER)
+    const intrus = socketEcoute("intrus", SESSION_ROLES.PLAYER)
+
+    intrus.emettre(EVENTS.MANAGER.END_QUIZ, { gameId })
+    await attendre()
+
+    expect(
+      contexte.fake.lastEvent(intrus.socket.id, EVENTS.GAME.ERROR_MESSAGE)
+        ?.data,
+    ).toBe("errors:seance.nonAutorise")
+
+    enseignant.emettre(EVENTS.MANAGER.END_QUIZ, { gameId })
+    await attendre()
+
+    expect(
+      contexte.fake.lastEvent(enseignant.socket.id, EVENTS.MANAGER.QUIZ_ENDED)
+        ?.data,
+    ).toEqual({ idSeance, gameId })
+  })
+
+  it("manager:leave d'une partie de séance la termine sans renvoyer les étudiants", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { gameId } = await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+    const enseignant = socketEcoute("manager", SESSION_ROLES.MANAGER)
+
+    enseignant.emettre(EVENTS.MANAGER.LEAVE, { gameId })
+    await attendre()
+
+    expect(Registry.getInstance().getGameById(gameId)).toBeUndefined()
+    expect(contexte.fake.lastEvent(gameId, EVENTS.GAME.RESET)).toBeUndefined()
+    expect(
+      contexte.fake.lastEvent(gameId, EVENTS.GAME.QUIZ_ENDED)?.data,
+    ).toEqual({ idSeance })
+  })
+
+  it("règle le podium final sur « afficher le classement » du quiz (E4)", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const definir = vi.spyOn(Game.prototype, "definirClassementFinal")
+
+    await contexte.base.query("UPDATE quiz SET afficher_leaderboard = false")
+    await ouvrirQuiz({ idSeance, idQuiz: 1 }, ANIMATEUR)
+
+    expect(definir).toHaveBeenLastCalledWith(false)
   })
 })

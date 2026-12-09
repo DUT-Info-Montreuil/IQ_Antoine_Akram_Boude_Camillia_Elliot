@@ -632,6 +632,53 @@ const repartitionEnBase = async (
   return { parProposition, total: lignes.length }
 }
 
+/**
+ * SCRUM-37 : manager:endQuiz (ou départ de l'enseignant d'une partie de
+ * séance). La partie est fermée proprement : question en cours close en base
+ * (réponses en cours d'écriture attendues), joueurs gardés comme participants
+ * de la séance, étudiants prévenus sans être renvoyés à l'accueil.
+ */
+export const terminerQuiz = async (
+  { gameId }: { gameId: string },
+  { clientId, role }: { clientId: string; role: string },
+) => {
+  if (role !== SESSION_ROLES.MANAGER) {
+    throw forbidden("errors:seance.nonAutorise")
+  }
+
+  const enCours = seanceDeLaPartie(gameId)
+
+  // Partie inconnue, déjà terminée, ou partie Razzia hors séance.
+  if (!enCours) {
+    throw notFound("errors:seance.introuvable")
+  }
+
+  if (enCours.clientAnimateur !== clientId) {
+    throw forbidden("errors:seance.nonAutorise")
+  }
+
+  const partie = Registry.getInstance().getGameById(gameId)
+
+  for (const joueur of partie?.players ?? []) {
+    if (!enCours.partis.has(joueur.clientId)) {
+      enCours.participants.set(joueur.clientId, joueur.username)
+    }
+  }
+
+  // D'abord détacher la partie : ses crochets ne touchent plus la séance.
+  enCours.gameId = null
+  fermerPartie(gameId, false)
+  await cloturerLancement(enCours)
+  enCours.lancementsPartie = []
+  enCours.questions = []
+
+  getIo().to(gameId).emit(EVENTS.GAME.QUIZ_ENDED, {
+    idSeance: enCours.idSeance,
+  })
+
+  return { idSeance: enCours.idSeance, gameId }
+}
+
 /** Séance dont `gameId` est la partie en cours (undefined pour une partie Razzia classique). */
 export const seanceDeLaPartie = (gameId: string) =>
   [...seancesOuvertes.values()].find((enCours) => enCours.gameId === gameId)
@@ -721,6 +768,7 @@ export const ouvrirQuiz = async (
   enCours.lancementsPartie = []
   nouvelle.setCrochets(crochetsLancement(enCours, nouvelle.gameId))
   nouvelle.definirAffichage(quiz.modeAffichage)
+  nouvelle.definirClassementFinal(quiz.afficherLeaderboard)
   registry.addGame(nouvelle)
   registry.markGameAsEmpty(nouvelle)
   enCours.gameId = nouvelle.gameId
