@@ -1,7 +1,8 @@
 import fs from "fs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Question, Quizz } from "@razzia/common/types/game"
+import type { Player, Question, Quizz } from "@razzia/common/types/game"
 import type { Socket } from "@razzia/common/types/game/socket"
+import type { ScoreEnBase } from "@razzia/socket/services/game/round-manager"
 import {
   EVENTS,
   NO_TIME_LIMIT,
@@ -1365,6 +1366,170 @@ describe("display after a question (IQ, SCRUM-33)", () => {
     expect(status("alice")).toMatchObject({
       name: STATUS.FINISHED,
       data: { rank: 1 },
+    })
+  })
+})
+
+describe("student result and rank from the database (IQ, SCRUM-36)", () => {
+  const twoQuestions = () =>
+    createQuizz([createQuestion({ time: 30 }), createQuestion({ time: 30 })])
+  const enBase = (
+    scores: Record<string, [number, number, number]>,
+  ): Map<string, ScoreEnBase> =>
+    new Map(
+      Object.entries(scores).map(
+        ([clientId, [pointsQuestion, total, tempsCumuleMs]]) => [
+          clientId,
+          { pointsQuestion, total, tempsCumuleMs },
+        ],
+      ),
+    )
+
+  it("shows each student the points, total and rank of the database, the same order as the leaderboard", async () => {
+    const { game, sockets, start, status } = setup(twoQuestions(), [
+      "Alice",
+      "Bob",
+      "Carol",
+    ])
+    const [alice, bob, carol] = sockets
+    const scores = vi.fn(() =>
+      Promise.resolve(
+        enBase({
+          alice: [800, 800, 5000],
+          bob: [1500, 1500, 2000],
+          carol: [800, 800, 5000],
+        }),
+      ),
+    )
+
+    game.setCrochets({ scores })
+    await start()
+    // Le moteur a reçu d'autres points : la base fait foi.
+    game.selectAnswer(alice, [0], { points: 1900, tempsReponseMs: 1000 })
+    game.selectAnswer(bob, [0], { points: 10, tempsReponseMs: 1000 })
+    game.selectAnswer(carol, [0], { points: 10, tempsReponseMs: 1000 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(scores).toHaveBeenCalledWith(0)
+    expect(status("bob")?.data).toEqual({
+      correct: true,
+      message: "game:correct",
+      points: 1500,
+      myPoints: 1500,
+      rank: 1,
+      aheadOfMe: null,
+    })
+    expect(status("alice")?.data).toMatchObject({
+      points: 800,
+      myPoints: 800,
+      rank: 2,
+      aheadOfMe: "Bob",
+    })
+    expect(status("carol")?.data).toMatchObject({ rank: 2 })
+
+    game.advance()
+
+    const leaderboard = status(MANAGER)
+
+    expect(leaderboard?.name).toBe(STATUS.SHOW_LEADERBOARD)
+    expect(
+      (
+        leaderboard?.data as { leaderboard?: Player[] } | undefined
+      )?.leaderboard?.map((p) => [p.username, p.points]),
+    ).toEqual([
+      ["Bob", 1500],
+      ["Alice", 800],
+      ["Carol", 800],
+    ])
+  })
+
+  it("counts a penalty from the database as a wrong answer", async () => {
+    const { game, sockets, start, status } = setup(twoQuestions())
+
+    game.setCrochets({
+      scores: () =>
+        Promise.resolve(
+          enBase({ alice: [-150, 0, 30_000], bob: [0, 0, 30_000] }),
+        ),
+    })
+    await start()
+    game.selectAnswer(sockets[0], [1], { points: -150, tempsReponseMs: 3000 })
+    game.advance()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("alice")?.data).toMatchObject({
+      correct: false,
+      message: "game:wrong",
+      points: -150,
+      myPoints: 0,
+    })
+  })
+
+  it("keeps the engine values if the database cannot be read", async () => {
+    const { game, sockets, start, status } = setup(twoQuestions())
+    const erreur = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+
+    game.setCrochets({
+      scores: () => Promise.reject(new Error("base indisponible")),
+    })
+    await start()
+    game.selectAnswer(sockets[0], [0], { points: 1200, tempsReponseMs: 2000 })
+    game.selectAnswer(sockets[1], [0], { points: 900, tempsReponseMs: 2000 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("alice")?.data).toMatchObject({ myPoints: 1200, rank: 1 })
+    expect(status("bob")?.data).toMatchObject({ myPoints: 900, rank: 2 })
+    expect(erreur).toHaveBeenCalled()
+  })
+
+  it("keeps the engine values of a player without participation", async () => {
+    const { game, sockets, start, status } = setup(twoQuestions())
+
+    game.setCrochets({
+      scores: () => Promise.resolve(enBase({ alice: [700, 700, 4000] })),
+    })
+    await start()
+    game.selectAnswer(sockets[0], [0], { points: 700, tempsReponseMs: 4000 })
+    game.advance()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("alice")?.data).toMatchObject({ myPoints: 700, rank: 1 })
+    expect(status("bob")?.data).toMatchObject({
+      correct: false,
+      points: 0,
+      myPoints: 0,
+      rank: 2,
+    })
+  })
+
+  it("gives the final rank from the database scores", async () => {
+    const quizz = twoQuestions()
+    const { game, sockets, start, status, reachAnswers } = setup(quizz)
+    let scores = enBase({ alice: [1000, 1000, 3000], bob: [1000, 1000, 3000] })
+
+    game.setCrochets({ scores: () => Promise.resolve(scores) })
+    await start()
+    game.selectAnswer(sockets[0], [0], { points: 1000, tempsReponseMs: 3000 })
+    game.selectAnswer(sockets[1], [0], { points: 1000, tempsReponseMs: 3000 })
+    await vi.advanceTimersByTimeAsync(0)
+    game.advance()
+    game.advance()
+    await reachAnswers(quizz.questions[1], false)
+    scores = enBase({ alice: [400, 1400, 9000], bob: [400, 1400, 5000] })
+    game.selectAnswer(sockets[0], [0], { points: 400, tempsReponseMs: 6000 })
+    game.selectAnswer(sockets[1], [0], { points: 400, tempsReponseMs: 2000 })
+    await vi.advanceTimersByTimeAsync(0)
+    game.advance()
+
+    expect(status("bob")).toMatchObject({
+      name: STATUS.FINISHED,
+      data: { rank: 1 },
+    })
+    expect(status("alice")).toMatchObject({
+      name: STATUS.FINISHED,
+      data: { rank: 2 },
     })
   })
 })

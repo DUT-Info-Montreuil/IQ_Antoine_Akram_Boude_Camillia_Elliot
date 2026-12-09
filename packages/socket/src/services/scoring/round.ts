@@ -105,7 +105,8 @@ export const scoreQuestion = (
     return {
       ...player,
       lastCorrect: isCorrect,
-      lastPoints: isCorrect ? points : -penalty,
+      // IQ (SCRUM-36) : 0 et non -0 sans pénalité (affiché à l’étudiant).
+      lastPoints: isCorrect ? points : 0 - penalty,
     }
   })
 

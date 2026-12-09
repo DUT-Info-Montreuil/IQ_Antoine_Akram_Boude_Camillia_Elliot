@@ -770,3 +770,136 @@ describe("afficher le résultat après question (SCRUM-33)", () => {
     expect(definirAffichage).toHaveBeenLastCalledWith("STATISTIQUES")
   })
 })
+
+describe("consulter son résultat et son rang (SCRUM-36)", () => {
+  /** Pénalité de 150 sur les deux questions du quiz. */
+  const avecPenalite = () =>
+    contexte.base.query(
+      `UPDATE question SET options = jsonb_set(options, '{penalite}', '150')`,
+    )
+
+  it("recalcule en base les points de la question, le total et le temps de chaque participant", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+    const bob = etudiant("bob", "Bob")
+
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [0, 2])
+    await repondre(contexte.partie, bob, [0])
+    await fermerQuestion()
+
+    const q1 = await lignes(
+      `SELECT p.pseudo, r.points_classement, r.temps_restant_ms
+         FROM reponse r
+         JOIN participation p ON p.id_participation = r.id_participation`,
+    )
+    const ligneDe = (pseudo: string) => {
+      const ligne = q1.find((l) => l.pseudo === pseudo)
+
+      return {
+        points: ligne?.points_classement as number,
+        temps: 30_000 - (ligne?.temps_restant_ms as number),
+      }
+    }
+    const scores = await contexte.crochets.scores?.(0)
+
+    expect(scores?.get("lacle")).toEqual({
+      pointsQuestion: ligneDe("LaClé").points,
+      total: ligneDe("LaClé").points,
+      tempsCumuleMs: ligneDe("LaClé").temps,
+    })
+    expect(scores?.get("bob")).toEqual({
+      pointsQuestion: ligneDe("Bob").points,
+      total: ligneDe("Bob").points,
+      tempsCumuleMs: ligneDe("Bob").temps,
+    })
+
+    // Question 2 : Bob ne répond pas, elle lui compte toute sa durée.
+    await ouvrirQuestion(1)
+    await repondre(contexte.partie, lacle, [0, 2])
+    await contexte.crochets.cloture?.(1)
+
+    const [{ somme }] = (await lignes(
+      `SELECT SUM(r.points_classement)::int AS somme FROM reponse r
+         JOIN participation p ON p.id_participation = r.id_participation
+        WHERE p.pseudo = 'LaClé'`,
+    )) as Array<{ somme: number }>
+    const apres = await contexte.crochets.scores?.(1)
+
+    expect(apres?.get("lacle")?.total).toBe(somme)
+    expect(apres?.get("bob")).toEqual({
+      pointsQuestion: 0,
+      total: ligneDe("Bob").points,
+      tempsCumuleMs: ligneDe("Bob").temps + 30_000,
+    })
+  })
+
+  it("garde la pénalité de la question et ne fait pas passer le total sous 0", async () => {
+    await avecPenalite()
+
+    const setCrochets = vi.spyOn(Game.prototype, "setCrochets")
+    const { gameId } = await ouvrirQuiz({ idSeance: 1, idQuiz: 1 }, ANIMATEUR)
+    const partie = Registry.getInstance().getGameById(gameId)
+    const [crochets] = setCrochets.mock.calls.at(-1) ?? []
+
+    if (!partie || !crochets) {
+      throw new Error("Partie du quiz rouvert introuvable")
+    }
+
+    contexte.partie = partie
+    contexte.crochets = crochets
+
+    const lacle = etudiant("lacle", "LaClé")
+
+    // Q1 : fausse (−150, total 0) ; Q2 : juste.
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [1])
+    await fermerQuestion()
+
+    expect((await contexte.crochets.scores?.(0))?.get("lacle")).toMatchObject({
+      pointsQuestion: -150,
+      total: 0,
+    })
+
+    await ouvrirQuestion(1)
+    await repondre(contexte.partie, lacle, [0, 2])
+    await contexte.crochets.cloture?.(1)
+
+    const [{ points }] = (await lignes(
+      "SELECT points_classement AS points FROM reponse ORDER BY id_reponse DESC LIMIT 1",
+    )) as Array<{ points: number }>
+
+    expect((await contexte.crochets.scores?.(1))?.get("lacle")).toMatchObject({
+      pointsQuestion: points,
+      total: points,
+    })
+  })
+
+  it("ne compte pas les questions d'un quiz précédent de la séance", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [0, 2])
+    await fermerQuestion()
+
+    const setCrochets = vi.spyOn(Game.prototype, "setCrochets")
+
+    await ouvrirQuiz({ idSeance: 1, idQuiz: 1 }, ANIMATEUR)
+
+    const [crochets] = setCrochets.mock.calls.at(-1) ?? []
+
+    await crochets?.ouverture?.(0)
+    await crochets?.cloture?.(0)
+
+    expect((await crochets?.scores?.(0))?.get("lacle")).toEqual({
+      pointsQuestion: 0,
+      total: 0,
+      tempsCumuleMs: 30_000,
+    })
+  })
+
+  it("refuse les scores d'une question pas encore close", async () => {
+    await ouvrirQuestion()
+
+    await expect(contexte.crochets.scores?.(0)).rejects.toThrow()
+  })
+})
