@@ -28,7 +28,8 @@
     "codeInvalide": "Le code de séance comporte 6 chiffres",
     "ticketDejaUtilise": "Ce lien de connexion a déjà servi : saisissez à nouveau le code",
     "rejoindreImpossible": "Impossible de rejoindre la séance, réessayez",
-    "tropDeTentatives": "Trop de codes incorrects : patientez une minute"
+    "tropDeTentatives": "Trop de codes incorrects : patientez une minute",
+    "lancementImpossible": "Impossible de lancer la question : cliquez sur « Suivant » pour réessayer"
   },
   "api": {
     "notFound": "La ressource demandée n'existe pas",

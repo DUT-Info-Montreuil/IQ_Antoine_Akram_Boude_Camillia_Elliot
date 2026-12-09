@@ -803,3 +803,321 @@ describe("closing a question (IQ, SCRUM-31)", () => {
     expect(status(MANAGER)).toBeUndefined()
   })
 })
+
+describe("launching a question (IQ, SCRUM-27)", () => {
+  const READING_MS = 3000
+
+  it("opens the answers after the reading delay and closes them at the server deadline", async () => {
+    const partie = setup(createQuizz([createQuestion({ time: 10 })]))
+    const { game, manager, status, events } = partie
+
+    void game.start(manager)
+    await vi.advanceTimersByTimeAsync(FIRST_QUESTION_DELAY_MS)
+
+    expect(status(game.gameId)).toMatchObject({
+      name: STATUS.SHOW_QUESTION,
+      data: { cooldown: 3 },
+    })
+
+    await vi.advanceTimersByTimeAsync(READING_MS - 1)
+
+    expect(game.accepteReponses).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(status(game.gameId)).toMatchObject({
+      name: STATUS.SELECT_ANSWER,
+      data: { time: 10 },
+    })
+
+    await vi.advanceTimersByTimeAsync(10 * TICK_MS - 1)
+
+    expect(game.accepteReponses).toBe(true)
+    expect(
+      events(game.gameId, EVENTS.GAME.COOLDOWN).map((e) => e.data),
+    ).toEqual([2, 1, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(game.accepteReponses).toBe(false)
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
+  })
+
+  it("gives the opening hook the deadline of the timer", async () => {
+    const ouverture = vi.fn(() => Promise.resolve())
+    const { game, start } = setup(createQuizz([createQuestion({ time: 20 })]))
+
+    game.setCrochets({ ouverture })
+    await start()
+
+    const [[indice, echeance]] = ouverture.mock.calls as unknown as Array<
+      [number, Date]
+    >
+
+    expect(indice).toBe(0)
+    expect(echeance.getTime() - Date.now()).toBe(20 * TICK_MS)
+  })
+
+  it("keeps the deadline fixed when the opening takes time", async () => {
+    const ecriture = 400
+    const partie = setup(createQuizz([createQuestion({ time: 10 })]))
+    const { game, manager, status } = partie
+
+    game.setCrochets({
+      ouverture: () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, ecriture)
+        }),
+    })
+    void game.start(manager)
+    await vi.advanceTimersByTimeAsync(
+      FIRST_QUESTION_DELAY_MS + READING_MS + ecriture,
+    )
+
+    // 9.6 s left: shown as 10, closed 9.6 s later.
+    expect(status(game.gameId)).toMatchObject({
+      name: STATUS.SELECT_ANSWER,
+      data: { time: 10 },
+    })
+
+    await vi.advanceTimersByTimeAsync(10 * TICK_MS - ecriture - 1)
+
+    expect(game.accepteReponses).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(game.accepteReponses).toBe(false)
+  })
+
+  it("does not open a question whose opening failed, and lets the manager retry", async () => {
+    const ouverture = vi
+      .fn<(_indice: number, _echeance?: Date) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("base indisponible"))
+      .mockResolvedValue(undefined)
+    const erreurConsole = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+    const partie = setup(createQuizz([createQuestion({ time: 10 })]))
+    const { game, manager, status, lastEvent } = partie
+
+    game.setCrochets({ ouverture })
+    void game.start(manager)
+    await vi.advanceTimersByTimeAsync(FIRST_QUESTION_DELAY_MS + READING_MS)
+
+    expect(erreurConsole).toHaveBeenCalled()
+    expect(lastEvent(MANAGER, EVENTS.GAME.ERROR_MESSAGE)?.data).toBe(
+      "errors:seance.lancementImpossible",
+    )
+    expect(status(game.gameId)?.name).toBe(STATUS.SHOW_QUESTION)
+    expect(game.accepteReponses).toBe(false)
+    // Without a launch in the database, it does not block opening another quiz.
+    expect(game.questionOuverte).toBe(false)
+    // Closing has nothing to close.
+    expect(game.cloreQuestion()).toBe(false)
+
+    // Nothing moves on by itself.
+    await vi.advanceTimersByTimeAsync(60 * TICK_MS)
+
+    expect(status(game.gameId)?.name).toBe(STATUS.SHOW_QUESTION)
+
+    // A manager reloading the page is told again.
+    game.reconnect(partie.createSocket("manager-new", MANAGER))
+
+    expect(lastEvent("manager-new", EVENTS.GAME.ERROR_MESSAGE)?.data).toBe(
+      "errors:seance.lancementImpossible",
+    )
+
+    game.advance()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(ouverture).toHaveBeenCalledTimes(2)
+    expect(status(game.gameId)).toMatchObject({
+      name: STATUS.SELECT_ANSWER,
+      data: { time: 10 },
+    })
+    expect(game.accepteReponses).toBe(true)
+    expect(game.questionOuverte).toBe(true)
+
+    // A second click during the retry only closes the question now open.
+    game.advance()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(ouverture).toHaveBeenCalledTimes(2)
+    expect(status("manager-new")?.name).toBe(STATUS.SHOW_RESPONSES)
+  })
+
+  it("closes the launch of a game removed while it was being opened", async () => {
+    let terminer: () => void = () => undefined
+    const cloture = vi.fn(() => Promise.resolve())
+    const partie = setup(createQuizz([createQuestion()]))
+    const { game, manager, status } = partie
+
+    game.setCrochets({
+      ouverture: () =>
+        new Promise<void>((resolve) => {
+          terminer = resolve
+        }),
+      cloture,
+    })
+    void game.start(manager)
+    await vi.advanceTimersByTimeAsync(FIRST_QUESTION_DELAY_MS + READING_MS)
+    game.dispose()
+    terminer()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cloture).toHaveBeenCalledTimes(1)
+    expect(game.accepteReponses).toBe(false)
+    expect(status(game.gameId)?.name).toBe(STATUS.SHOW_QUESTION)
+  })
+
+  it("never moves on by itself in a session, whatever the settings say", async () => {
+    const { game, status, start, events } = setup(
+      createQuizz([createQuestion(), createQuestion()]),
+    )
+
+    game.imposerAvanceManuelle()
+
+    expect(
+      game.updateSettings({
+        autoAdvance: { enable: true, responsesDelay: 3, leaderboardDelay: 3 },
+      }),
+    ).toBe(true)
+    expect(game.settings.autoAdvance).toEqual({
+      enable: false,
+      responsesDelay: 3,
+      leaderboardDelay: 3,
+    })
+
+    await start()
+    await vi.advanceTimersByTimeAsync(10 * TICK_MS)
+
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
+
+    await vi.advanceTimersByTimeAsync(120 * TICK_MS)
+
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_RESPONSES)
+    expect(events(MANAGER, EVENTS.MANAGER.AUTO_ADVANCE)).toEqual([])
+
+    // The next question only comes on the manager's click.
+    game.advance()
+
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_LEADERBOARD)
+
+    game.advance()
+    await vi.advanceTimersByTimeAsync(NEXT_QUESTION_DELAY_MS)
+
+    expect(status(game.gameId)?.name).toBe(STATUS.SHOW_QUESTION)
+  })
+
+  it("gives a reconnecting player the time left, not the full duration", async () => {
+    const { game, start, createSocket, lastEvent } = setup(
+      createQuizz([createQuestion({ time: 30 })]),
+    )
+
+    await start()
+    await vi.advanceTimersByTimeAsync(12 * TICK_MS + 300)
+    game.reconnect(createSocket("alice-new", "alice"))
+
+    expect(
+      lastEvent("alice-new", EVENTS.PLAYER.SUCCESS_RECONNECT)?.data,
+    ).toMatchObject({
+      status: { name: STATUS.SELECT_ANSWER, data: { time: 18 } },
+    })
+  })
+
+  it("gives a player reconnecting during the reading the reading time left", async () => {
+    const { game, manager, createSocket, lastEvent } = setup(
+      createQuizz([createQuestion({ cooldown: 5 })]),
+    )
+
+    void game.start(manager)
+    await vi.advanceTimersByTimeAsync(FIRST_QUESTION_DELAY_MS + 2 * TICK_MS)
+    game.reconnect(createSocket("alice-new", "alice"))
+
+    expect(
+      lastEvent("alice-new", EVENTS.PLAYER.SUCCESS_RECONNECT)?.data,
+    ).toMatchObject({
+      status: { name: STATUS.SHOW_QUESTION, data: { cooldown: 3 } },
+    })
+  })
+
+  it("gives a reconnecting manager the time left and the answers received", async () => {
+    const { game, sockets, start, createSocket, lastEvent } = setup(
+      createQuizz([createQuestion({ time: 30 })]),
+    )
+    const [alice] = sockets
+
+    await start()
+    game.selectAnswer(alice, [0])
+    await vi.advanceTimersByTimeAsync(5 * TICK_MS)
+
+    const manager = createSocket("manager-new", MANAGER)
+
+    game.reconnect(manager)
+
+    expect(
+      lastEvent("manager-new", EVENTS.MANAGER.SUCCESS_RECONNECT)?.data,
+    ).toMatchObject({
+      currentQuestion: { current: 1, total: 1 },
+      status: { name: STATUS.SELECT_ANSWER, data: { time: 25 } },
+    })
+    expect(lastEvent("manager-new", EVENTS.GAME.PLAYER_ANSWER)?.data).toBe(1)
+  })
+
+  it("shows the current question to a player joining late, who can still answer", async () => {
+    const { game, start, createSocket, lastEvent, status } = setup(
+      createQuizz([createQuestion({ time: 30, solutions: [0] })]),
+    )
+
+    await start()
+    await vi.advanceTimersByTimeAsync(10 * TICK_MS)
+
+    const carol = createSocket("carol")
+
+    expect(game.inscrireParticipant(carol, "Carol")).toBeNull()
+    expect(lastEvent("carol", EVENTS.GAME.UPDATE_QUESTION)?.data).toEqual({
+      current: 1,
+      total: 1,
+    })
+    expect(status("carol")).toMatchObject({
+      name: STATUS.SELECT_ANSWER,
+      data: { time: 20, totalPlayer: 3 },
+    })
+
+    game.selectAnswer(carol, [0])
+    game.cloreQuestion()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status("carol")?.data).toMatchObject({ correct: true })
+  })
+
+  it("makes a player joining after the closing wait for what comes next", async () => {
+    const { game, start, createSocket, status } = setup(
+      createQuizz([createQuestion(), createQuestion()]),
+    )
+
+    await start()
+    game.cloreQuestion()
+    await vi.advanceTimersByTimeAsync(0)
+
+    const carol = createSocket("carol")
+
+    expect(game.join(carol, "Carol")).toBeNull()
+    expect(status("carol")).toEqual({
+      name: STATUS.WAIT,
+      data: { text: "game:attenteSuite" },
+    })
+  })
+
+  it("sends nothing more than the join to a player arriving in the lobby", () => {
+    const { game, createSocket, events } = setup(
+      createQuizz([createQuestion()]),
+    )
+    const carol = createSocket("carol")
+
+    game.join(carol, "Carol")
+
+    expect(events("carol", EVENTS.GAME.STATUS)).toEqual([])
+    expect(events("carol", EVENTS.GAME.UPDATE_QUESTION)).toEqual([])
+  })
+})
