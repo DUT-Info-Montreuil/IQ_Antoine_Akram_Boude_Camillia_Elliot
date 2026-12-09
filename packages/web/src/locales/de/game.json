@@ -86,6 +86,13 @@
     "deconnecte": "Offline",
     "cestParti": "Here we go, <pseudo>{{pseudo}}</pseudo>!",
     "attenteAide": "Keep an eye on the classroom screen: the question arrives as soon as the teacher starts it.",
-    "dejaInscrit": "You already joined this session as “{{pseudo}}”"
+    "dejaInscrit": "You already joined this session as “{{pseudo}}”",
+    "questionNumero": "Question {{numero}} / {{total}}",
+    "secondes": "{{secondes}} s",
+    "reponsesDans": "Answers open in {{secondes}} s",
+    "valider": "Submit my answer",
+    "uneSeuleReponse": "Only one answer, which cannot be changed once submitted.",
+    "quizCommence": "The quiz is starting",
+    "preparezVous": "Get ready"
   }
 }

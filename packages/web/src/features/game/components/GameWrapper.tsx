@@ -31,8 +31,6 @@ type Props = PropsWithChildren & {
   onNext?: () => void
   onBack?: () => void
   manager?: boolean
-  // IQ : remplace le libellé du bouton « suivant » (clé i18n).
-  nextLabel?: string
 }
 
 const GameWrapper = ({
@@ -41,7 +39,6 @@ const GameWrapper = ({
   onNext,
   onBack,
   manager,
-  nextLabel,
 }: Props) => {
   const { isConnected } = useSocket()
   const { player, gameMode } = usePlayerStore()
@@ -143,7 +140,7 @@ const GameWrapper = ({
                       />
                     )}
 
-                    <span className="relative">{t(nextLabel ?? next)}</span>
+                    <span className="relative">{t(next)}</span>
                   </Button>
                 </div>
               )}
