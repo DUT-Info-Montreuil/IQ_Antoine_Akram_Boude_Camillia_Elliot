@@ -22,6 +22,7 @@ import { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
   type CrochetsQuestion,
   RoundManager,
+  type StatutEnvoye,
 } from "@razzia/socket/services/game/round-manager"
 import Registry from "@razzia/socket/services/registry"
 import { createInviteCode } from "@razzia/socket/utils/game"
@@ -40,6 +41,7 @@ class Game {
 
   private _settings: GameSettings = createDefaultGameSettings()
   private _locked = false
+  private avanceManuelle = false
 
   private readonly io: Server
   private readonly _manager: {
@@ -52,18 +54,9 @@ class Game {
   private readonly cooldown: CooldownTimer
   private managerGraceTimer: NodeJS.Timeout | null = null
 
-  private lastBroadcastStatus: {
-    name: Status
-    data: StatusDataMap[Status]
-  } | null = null
-  private managerStatus: {
-    name: Status
-    data: StatusDataMap[Status]
-  } | null = null
-  private playerStatus = new Map<
-    string,
-    { name: Status; data: StatusDataMap[Status] }
-  >()
+  private lastBroadcastStatus: StatutEnvoye | null = null
+  private managerStatus: StatutEnvoye | null = null
+  private playerStatus = new Map<string, StatutEnvoye>()
 
   // IQ : `inviteCode` impose le code de la séance, commun à tous ses quiz.
   // Quatrième paramètre optionnel plutôt qu'un objet : les appels Razzia restent inchangés.
@@ -144,7 +137,23 @@ class Game {
 
     this._settings = { ...this._settings, ...settings }
 
+    if (this.avanceManuelle) {
+      this._settings.autoAdvance = {
+        ...this._settings.autoAdvance,
+        enable: false,
+      }
+    }
+
     return true
+  }
+
+  /**
+   * IQ (SCRUM-27) : en séance, l'enseignant lance chaque question (« Suivant ») :
+   * l'avance automatique de Razzia reste coupée, même si un réglage la demande.
+   */
+  imposerAvanceManuelle() {
+    this.avanceManuelle = true
+    this.updateSettings({})
   }
 
   get locked(): boolean {
@@ -159,7 +168,7 @@ class Game {
   // ── Status broadcasting ──────────────────────────────────────────────────
 
   private broadcastStatus<T extends Status>(status: T, data: StatusDataMap[T]) {
-    const statusData = { name: status, data }
+    const statusData = { name: status, data } as StatutEnvoye
     this.lastBroadcastStatus = statusData
     this.io.to(this.gameId).emit(EVENTS.GAME.STATUS, statusData)
   }
@@ -169,7 +178,7 @@ class Game {
     status: T,
     data: StatusDataMap[T],
   ) {
-    const statusData = { name: status, data }
+    const statusData = { name: status, data } as StatutEnvoye
 
     if (this._manager.id === target) {
       this.managerStatus = statusData
@@ -190,14 +199,17 @@ class Game {
     if (this._settings.generatedUsernames) {
       const taken = this.playerManager.getAll().map((player) => player.username)
 
-      return this.playerManager.join(socket, createNickname(taken))
+      return this.rattraper(
+        socket,
+        this.playerManager.join(socket, createNickname(taken)),
+      )
     }
 
     if (!username) {
       return "errors:auth.usernameTooShort"
     }
 
-    return this.playerManager.join(socket, username)
+    return this.rattraper(socket, this.playerManager.join(socket, username))
   }
 
   /**
@@ -209,7 +221,33 @@ class Game {
       return "errors:game.locked"
     }
 
-    return this.playerManager.join(socket, pseudo)
+    return this.rattraper(socket, this.playerManager.join(socket, pseudo))
+  }
+
+  /**
+   * IQ (SCRUM-27) : un joueur arrivé quiz lancé (code rappelé à l'écran) reçoit
+   * tout de suite la question en cours avec le temps restant, au lieu
+   * d'attendre la question suivante sur un écran vide.
+   */
+  private rattraper(socket: Socket, erreur: string | null): string | null {
+    if (erreur || !this.started) {
+      return erreur
+    }
+
+    const info = this.round.getReconnectInfo()
+    const status = this.round.statutPourArrivant(this.lastBroadcastStatus) ?? {
+      name: STATUS.WAIT,
+      data: { text: "game:attenteSuite" },
+    }
+
+    if (info) {
+      socket.emit(EVENTS.GAME.UPDATE_QUESTION, info)
+    }
+
+    // Sans le garder comme statut du joueur : ce n'est qu'un rattrapage.
+    socket.emit(EVENTS.GAME.STATUS, status)
+
+    return null
   }
 
   dispose() {
@@ -271,23 +309,17 @@ class Game {
       this.io.in(previousSocketId).disconnectSockets(true)
     }
 
-    const status = (() => {
-      if (this.managerStatus) {
-        return this.managerStatus
-      }
-
-      if (this.lastBroadcastStatus) {
-        return this.lastBroadcastStatus
-      }
-
-      return {
-        name: STATUS.SHOW_ROOM,
-        data: {
-          text: "game:waitingForPlayers",
-          inviteCode: this.inviteCode,
-        },
-      }
-    })()
+    // IQ (SCRUM-27) : temps restant de la question en cours, pas sa durée complète.
+    const status = this.round.statutPourArrivant(
+      this.managerStatus ?? this.lastBroadcastStatus,
+      false,
+    ) ?? {
+      name: STATUS.SHOW_ROOM,
+      data: {
+        text: "game:waitingForPlayers",
+        inviteCode: this.inviteCode,
+      },
+    }
 
     socket.emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
       gameId: this.gameId,
@@ -299,6 +331,19 @@ class Game {
       players: this.playerManager.getAll(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
+
+    // IQ (SCRUM-27) : le compteur de réponses reçues reprend où il en était.
+    if (this.round.acceptsAnswers()) {
+      socket.emit(EVENTS.GAME.PLAYER_ANSWER, this.round.nbReponses())
+    }
+
+    // IQ (SCRUM-27) : une ouverture en échec attend toujours sa relance.
+    if (this.round.attendRelance()) {
+      socket.emit(
+        EVENTS.GAME.ERROR_MESSAGE,
+        "errors:seance.lancementImpossible",
+      )
+    }
 
     registry.reactivateGame(this.gameId)
     console.log(`Manager reconnected to game ${this.inviteCode}`)
@@ -325,11 +370,12 @@ class Game {
       this.io.in(oldSocketId).disconnectSockets(true)
     }
 
-    const status = this.playerStatus.get(oldSocketId) ??
-      this.lastBroadcastStatus ?? {
-        name: STATUS.WAIT,
-        data: { text: "game:waitingForPlayers" },
-      }
+    const status = this.round.statutPourArrivant(
+      this.playerStatus.get(oldSocketId) ?? this.lastBroadcastStatus,
+    ) ?? {
+      name: STATUS.WAIT,
+      data: { text: "game:waitingForPlayers" },
+    }
 
     const oldStatus = this.playerStatus.get(oldSocketId)
 

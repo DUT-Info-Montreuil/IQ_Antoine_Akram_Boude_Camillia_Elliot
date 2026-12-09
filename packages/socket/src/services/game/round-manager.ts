@@ -69,11 +69,20 @@ interface RoundStep {
   delay: (_settings: GameSettings) => number
 }
 
-/** IQ : appelés à l'ouverture et à la clôture de chaque question (lancement en base, CU 2.3). */
+/**
+ * IQ : appelés à l'ouverture et à la clôture de chaque question (lancement en base, CU 2.3).
+ * `echeance` (SCRUM-27) est la fin de la fenêtre de réponse, celle du minuteur :
+ * le lancement l'enregistre comme clôture prévue. Si l'ouverture échoue, la
+ * question ne s'ouvre pas et l'enseignant peut la relancer.
+ */
 export interface CrochetsQuestion {
-  ouverture?: (_indice: number) => Promise<void>
+  ouverture?: (_indice: number, _echeance?: Date) => Promise<void>
   cloture?: (_indice: number) => Promise<void>
 }
+
+export type StatutEnvoye = {
+  [S in Status]: { name: S; data: StatusDataMap[S] }
+}[Status]
 
 export class RoundManager {
   private readonly opts: RoundManagerOptions
@@ -92,6 +101,12 @@ export class RoundManager {
   private questionsHistory: QuestionResult[] = []
   private autoAdvanceTimer: NodeJS.Timeout | null = null
   private crochets: CrochetsQuestion = {}
+  // IQ (SCRUM-27) : instants (horloge serveur) de fin de lecture et de fin des
+  // réponses, pour donner le temps restant à qui arrive en cours de question.
+  private finLecture: number | null = null
+  private echeanceReponses: number | null = null
+  // IQ (SCRUM-27) : l'ouverture en base a échoué, l'enseignant peut relancer.
+  private ouvertureEnEchec = false
 
   constructor(opts: RoundManagerOptions) {
     this.opts = opts
@@ -125,14 +140,76 @@ export class RoundManager {
     return this.started
   }
 
-  // IQ : entre l'affichage de l'énoncé et la révélation de la réponse.
+  // IQ : entre l'affichage de l'énoncé et la révélation de la réponse. Une
+  // question dont l'ouverture a échoué n'a pas de lancement : elle ne bloque
+  // pas l'ouverture d'un autre quiz.
   isQuestionOpen(): boolean {
-    return this.started && this.isAskingQuestion()
+    return this.started && this.isAskingQuestion() && !this.ouvertureEnEchec
   }
 
   // IQ : vrai pendant la fenêtre de réponse (SELECT_ANSWER).
   acceptsAnswers(): boolean {
     return this.acceptingAnswers
+  }
+
+  /** IQ (SCRUM-27) : l'ouverture a échoué, « Suivant » la relance. */
+  attendRelance(): boolean {
+    return this.started && this.ouvertureEnEchec
+  }
+
+  /** IQ (SCRUM-27) : réponses déjà reçues à la question en cours. */
+  nbReponses(): number {
+    return this.playersAnswers.length
+  }
+
+  /**
+   * IQ (SCRUM-27) : statut à envoyer à qui arrive en cours de partie (retardataire,
+   * reconnexion), avec le temps restant calé sur le serveur et non la durée
+   * complète : tout le monde voit le même minuteur. Pendant la clôture ou les
+   * résultats, l'ancien SELECT_ANSWER n'a plus cours : un joueur attend la
+   * suite, l'enseignant garde l'écran de la question à 0 s.
+   */
+  statutPourArrivant(
+    dernier: StatutEnvoye | null,
+    pourJoueur = true,
+  ): StatutEnvoye | null {
+    if (!dernier) {
+      return null
+    }
+
+    const secondesAvant = (instant: number) =>
+      Math.max(0, Math.ceil((instant - Date.now()) / SECOND_MS))
+
+    if (dernier.name === STATUS.SELECT_ANSWER) {
+      if (!this.acceptingAnswers && pourJoueur) {
+        return { name: STATUS.WAIT, data: { text: "game:attenteSuite" } }
+      }
+
+      if (this.acceptingAnswers && this.echeanceReponses === null) {
+        return dernier
+      }
+
+      return {
+        name: STATUS.SELECT_ANSWER,
+        data: {
+          ...dernier.data,
+          time:
+            this.acceptingAnswers && this.echeanceReponses !== null
+              ? secondesAvant(this.echeanceReponses)
+              : 0,
+          totalPlayer: this.opts.players.count(),
+        },
+      }
+    }
+
+    if (dernier.name === STATUS.SHOW_QUESTION && this.finLecture !== null) {
+      return {
+        name: STATUS.SHOW_QUESTION,
+        data: { ...dernier.data, cooldown: secondesAvant(this.finLecture) },
+      }
+    }
+
+    return dernier
   }
 
   /**
@@ -283,6 +360,14 @@ export class RoundManager {
     this.clearAutoAdvance()
 
     if (this.isAskingQuestion()) {
+      // IQ (SCRUM-27) : « Suivant » relance une ouverture qui a échoué.
+      if (this.ouvertureEnEchec) {
+        this.ouvertureEnEchec = false
+        void this.ouvrirReponses()
+
+        return
+      }
+
       this.cloreQuestion(RAISONS_CLOTURE.ENSEIGNANT)
 
       return
@@ -356,6 +441,7 @@ export class RoundManager {
       return this.question.media
     })()
 
+    this.finLecture = Date.now() + this.question.cooldown * SECOND_MS
     this.opts.broadcast(STATUS.SHOW_QUESTION, {
       question: this.question.question,
       media: imageMedia,
@@ -363,32 +449,74 @@ export class RoundManager {
     })
 
     await sleep(this.question.cooldown)
+    this.finLecture = null
 
     if (!this.started) {
       return
     }
 
-    await this.appelerCrochet(this.crochets.ouverture)
+    await this.ouvrirReponses()
+  }
 
-    if (!this.started) {
+  /**
+   * Ouvre la fenêtre de réponse jusqu'à l'échéance, puis clôt la question.
+   * IQ (SCRUM-27) : l'échéance est fixée avant l'ouverture en base, qui
+   * l'enregistre comme clôture prévue ; le minuteur finit au même instant.
+   */
+  private async ouvrirReponses(): Promise<void> {
+    const { time } = this.question
+    const debut = Date.now()
+    const echeance = time === NO_TIME_LIMIT ? null : debut + time * SECOND_MS
+
+    try {
+      await this.crochets.ouverture?.(
+        this.currentQuestion,
+        echeance === null ? undefined : new Date(echeance),
+      )
+    } catch (error) {
+      console.error("Ouverture de question IQ :", error)
+
+      if (this.started) {
+        // Énoncé toujours affiché ; « Suivant » relance l'ouverture (advance).
+        this.ouvertureEnEchec = true
+        this.opts.io
+          .to(this.opts.getManagerId())
+          .emit(EVENTS.GAME.ERROR_MESSAGE, "errors:seance.lancementImpossible")
+      }
+
       return
     }
 
-    this.startTime = Date.now()
+    // Partie retirée pendant l'écriture : le lancement ne reste pas ouvert.
+    if (!this.started) {
+      await this.appelerCrochet(this.crochets.cloture)
+
+      return
+    }
+
+    this.startTime = debut
+    this.echeanceReponses = echeance
     this.acceptingAnswers = true
 
     this.opts.broadcast(STATUS.SELECT_ANSWER, {
       question: this.question.question,
       answers: this.question.answers,
       media: this.question.media,
-      time: this.question.time,
+      // Temps restant : l'écriture en base a pu prendre quelques millisecondes.
+      time:
+        echeance === null
+          ? time
+          : Math.max(0, Math.ceil((echeance - Date.now()) / SECOND_MS)),
       totalPlayer: this.opts.players.count(),
       questionType: this.question.type,
       options: this.question.options,
       answersOnly: this.opts.getSettings().answersOnly,
     })
 
-    await this.opts.cooldown.start(this.question.time)
+    await (echeance === null
+      ? this.opts.cooldown.start(NO_TIME_LIMIT)
+      : this.opts.cooldown.jusqua(echeance))
+    this.echeanceReponses = null
     await this.cloturer()
 
     if (!this.started) {

@@ -9,6 +9,12 @@ import {
   SCORING_MODES,
   SESSION_ROLES,
 } from "@razzia/common/constants"
+import {
+  DELAI_LECTURE_MAX,
+  DELAI_LECTURE_MIN,
+  DUREE_MAX,
+  DUREE_MIN,
+} from "@razzia/common/validators/quiz"
 import { getDb } from "@razzia/socket/db"
 import {
   lancement,
@@ -285,6 +291,37 @@ const TYPES_MEDIA = {
   AUDIO: MEDIA_TYPES.AUDIO,
 } as const
 
+/** Entier dans [min, max] ; `defaut` si la valeur n'est pas un nombre. */
+const borner = (
+  valeur: unknown,
+  { min, max, defaut }: { min: number; max: number; defaut: number },
+) => {
+  if (typeof valeur !== "number" || !Number.isFinite(valeur)) {
+    return defaut
+  }
+
+  return Math.min(max, Math.max(min, Math.round(valeur)))
+}
+
+/**
+ * SCRUM-27 : durée de réponse de 5 à 300 s, comme la contrainte de la table
+ * `question`. Bornée ici aussi : le minuteur et la clôture prévue en dépendent.
+ */
+const dureeSecondes = (valeur: unknown) =>
+  borner(valeur, { min: DUREE_MIN, max: DUREE_MAX, defaut: DUREE_MAX })
+
+/**
+ * SCRUM-27 : délai de lecture de 3 à 15 s. Les options sont un jsonb sans
+ * contrainte en base : un délai absent ou faux ne doit pas ouvrir les réponses
+ * sans laisser lire l'énoncé.
+ */
+const delaiLecture = (valeur: unknown) =>
+  borner(valeur, {
+    min: DELAI_LECTURE_MIN,
+    max: DELAI_LECTURE_MAX,
+    defaut: DELAI_LECTURE_MIN,
+  })
+
 /**
  * Quiz IQ → format QCM du moteur Razzia (repris de features/seance/moteur.ts du front).
  * Seuls les QCM sont joués : RELIER et LIBRE attendent le lot 2.
@@ -296,7 +333,7 @@ export const versMoteur = (
   subject: quiz.titre,
   questions: quiz.questions
     .filter((q) => q.type === "QCM")
-    .map(({ enonce, propositions, pointsMax, dureeSecondes, options }) => ({
+    .map(({ enonce, propositions, pointsMax, options, ...q }) => ({
       type: QUESTION_TYPES.MULTI,
       question: enonce,
       answers: propositions.map((p) => p.libelle),
@@ -307,8 +344,8 @@ export const versMoteur = (
       maxPoints: pointsMax,
       penalty: options.penalite,
       options: { scoringMode: MODES_SCORE[options.modeScore] },
-      cooldown: options.delaiLecture,
-      time: dureeSecondes,
+      cooldown: delaiLecture(options.delaiLecture),
+      time: dureeSecondes(q.dureeSecondes),
       ...(options.categorie.trim() && { category: options.categorie.trim() }),
       ...(options.note.trim() && { note: options.note.trim() }),
       ...(options.media && {
@@ -355,7 +392,7 @@ const chargerBareme = async (idQuiz: number) => {
   return questions.map((q) => ({
     idQuestion: q.idQuestion,
     pointsMax: q.pointsMax,
-    dureeMs: q.dureeSecondes * SECOND_MS,
+    dureeMs: dureeSecondes(q.dureeSecondes) * SECOND_MS,
     modeScore: q.options.modeScore,
     propositions: propositions
       .filter((p) => p.idQuestion === q.idQuestion)
@@ -367,68 +404,102 @@ const chargerBareme = async (idQuiz: number) => {
   }))
 }
 
+/** SCRUM-31 : attend les réponses en cours d'écriture, puis passe le lancement en CLOSE. */
+const cloturerLancement = async (enCours: SeanceEnCours) => {
+  const ouvert = enCours.lancement
+  const dateCloture = new Date()
+
+  enCours.lancement = null
+  enCours.lancementEnCloture = ouvert?.idLancement ?? null
+
+  const toutesEcrites = await attendreAuPlus(
+    enCours.reponsesEnCours,
+    ATTENTE_REPONSES_MAX_MS,
+  )
+
+  enCours.lancementEnCloture = null
+
+  if (!toutesEcrites) {
+    console.warn(
+      `Clôture de la séance ${enCours.idSeance} : ${enCours.reponsesEnCours.size} réponse(s) encore en écriture, refusées.`,
+    )
+  }
+
+  if (ouvert) {
+    await getDb()
+      .update(lancement)
+      .set({ statut: "CLOSE", dateCloture })
+      .where(
+        and(
+          eq(lancement.idLancement, ouvert.idLancement),
+          eq(lancement.statut, "OUVERTE"),
+        ),
+      )
+  }
+}
+
 /**
  * Lancement en base à l'ouverture et à la clôture de chaque question (CU 2.1, étapes 4 et 6).
  * La clôture (échéance, enseignant, tous ont répondu) refuse aussitôt les nouvelles
  * réponses, attend celles déjà acceptées, puis passe le lancement en CLOSE (SCRUM-31).
  */
-const crochetsLancement = (enCours: SeanceEnCours) => ({
-  ouverture: async (indice: number) => {
-    const q = enCours.questions.at(indice)
+const crochetsLancement = (enCours: SeanceEnCours, gameId: string) => {
+  /** La partie est toujours le quiz en cours d'une séance encore ouverte. */
+  const partieCourante = () =>
+    seancesOuvertes.get(enCours.idSeance) === enCours &&
+    enCours.gameId === gameId
 
-    if (!q) {
-      return
-    }
+  return {
+    /**
+     * SCRUM-27 : `echeance` est la fin du minuteur du moteur, enregistrée telle
+     * quelle comme clôture prévue (même instant pour le minuteur et la base).
+     * Une erreur remonte au moteur, qui n'ouvre pas la question.
+     */
+    ouverture: async (indice: number, echeance?: Date) => {
+      const q = enCours.questions.at(indice)
 
-    const dateCloturePrevue = new Date(Date.now() + q.dureeMs)
-    const [cree] = await getDb()
-      .insert(lancement)
-      .values({
-        idSeance: enCours.idSeance,
-        idQuestion: q.idQuestion,
+      if (!q) {
+        throw serverError("errors:seance.lancementImpossible")
+      }
+
+      const dateCloturePrevue = echeance ?? new Date(Date.now() + q.dureeMs)
+      const [cree] = await getDb()
+        .insert(lancement)
+        .values({
+          idSeance: enCours.idSeance,
+          idQuestion: q.idQuestion,
+          dateCloturePrevue,
+        })
+        .returning({ idLancement: lancement.idLancement })
+
+      // Séance terminée ou quiz remplacé pendant l'écriture : la fin de séance
+      // a déjà clos les lancements ouverts, celui-ci arrive après.
+      if (!partieCourante()) {
+        await getDb()
+          .update(lancement)
+          .set({ statut: "CLOSE", dateCloture: new Date() })
+          .where(eq(lancement.idLancement, cree.idLancement))
+
+        return
+      }
+
+      enCours.lancement = {
+        idLancement: cree.idLancement,
+        indice,
         dateCloturePrevue,
-      })
-      .returning({ idLancement: lancement.idLancement })
+      }
+    },
+    cloture: async () => {
+      // Partie d'un quiz remplacé ou d'une séance terminée : l'état de la
+      // séance appartient à la partie suivante, la base est déjà à jour.
+      if (!partieCourante()) {
+        return
+      }
 
-    enCours.lancement = {
-      idLancement: cree.idLancement,
-      indice,
-      dateCloturePrevue,
-    }
-  },
-  cloture: async () => {
-    const ouvert = enCours.lancement
-    const dateCloture = new Date()
-
-    enCours.lancement = null
-    enCours.lancementEnCloture = ouvert?.idLancement ?? null
-
-    const toutesEcrites = await attendreAuPlus(
-      enCours.reponsesEnCours,
-      ATTENTE_REPONSES_MAX_MS,
-    )
-
-    enCours.lancementEnCloture = null
-
-    if (!toutesEcrites) {
-      console.warn(
-        `Clôture de la séance ${enCours.idSeance} : ${enCours.reponsesEnCours.size} réponse(s) encore en écriture, refusées.`,
-      )
-    }
-
-    if (ouvert) {
-      await getDb()
-        .update(lancement)
-        .set({ statut: "CLOSE", dateCloture })
-        .where(
-          and(
-            eq(lancement.idLancement, ouvert.idLancement),
-            eq(lancement.statut, "OUVERTE"),
-          ),
-        )
-    }
-  },
-})
+      await cloturerLancement(enCours)
+    },
+  }
+}
 
 /** Séance dont `gameId` est la partie en cours (undefined pour une partie Razzia classique). */
 export const seanceDeLaPartie = (gameId: string) =>
@@ -507,13 +578,15 @@ export const ouvrirQuiz = async (
   const io = getIo()
   const nouvelle = new Game(io, clientId, quizz, enCours.codeAcces)
 
+  // SCRUM-27 : chaque question est lancée par l'enseignant, jamais enchaînée seule.
+  nouvelle.imposerAvanceManuelle()
   nouvelle.updateSettings({
     generatedUsernames: quiz.optionsPartie.pseudosGeneres,
     answersOnly: quiz.optionsPartie.reponsesSeulement,
   })
   enCours.questions = await chargerBareme(idQuiz)
   enCours.lancement = null
-  nouvelle.setCrochets(crochetsLancement(enCours))
+  nouvelle.setCrochets(crochetsLancement(enCours, nouvelle.gameId))
   registry.addGame(nouvelle)
   registry.markGameAsEmpty(nouvelle)
   enCours.gameId = nouvelle.gameId

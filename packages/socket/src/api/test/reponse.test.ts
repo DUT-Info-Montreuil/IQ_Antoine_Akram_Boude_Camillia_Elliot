@@ -13,6 +13,7 @@ import type { Socket } from "@razzia/common/types/game/socket"
 import type { QuestionSaisie, QuizSaisie } from "@razzia/common/validators/quiz"
 import type { CrochetsQuestion } from "@razzia/socket/services/game/round-manager"
 import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
+import { STATUS } from "@razzia/common/types/game/status"
 import { app } from "@razzia/socket/app"
 import { mintToken } from "@razzia/socket/services/auth"
 import { getPath } from "@razzia/socket/services/config"
@@ -22,6 +23,8 @@ import Registry from "@razzia/socket/services/registry"
 import { repondre } from "@razzia/socket/services/reponse"
 import {
   ouvrirQuiz,
+  seanceOuverte,
+  versMoteur,
   viderSeancesOuvertes,
 } from "@razzia/socket/services/seance"
 import { creerBaseTest } from "@razzia/socket/test/db"
@@ -440,5 +443,183 @@ describe("clôture d'une question (SCRUM-31)", () => {
         "SELECT statut, date_cloture < date_cloture_prevue AS anticipee FROM lancement",
       ),
     ).toEqual([{ statut: "CLOSE", anticipee: true }])
+  })
+})
+
+describe("lancer une question (SCRUM-27)", () => {
+  const reglages = (corps: unknown) =>
+    app.request(`/api/games/${contexte.partie.gameId}/settings`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(corps),
+    })
+
+  it("enregistre comme clôture prévue l'échéance du minuteur du moteur", async () => {
+    const echeance = new Date(Date.now() + 29_987)
+
+    await contexte.crochets.ouverture?.(0, echeance)
+
+    const [ouvert] = await lignes(
+      "SELECT statut, date_cloture_prevue FROM lancement",
+    )
+
+    expect(ouvert.statut).toBe("OUVERTE")
+    expect((ouvert.date_cloture_prevue as Date).getTime()).toBe(
+      echeance.getTime(),
+    )
+    expect(seanceOuverte(1)?.lancement).toMatchObject({
+      indice: 0,
+      dateCloturePrevue: echeance,
+    })
+  })
+
+  it("refuse d'ouvrir une question absente du barème, sans rien écrire", async () => {
+    await expect(contexte.crochets.ouverture?.(5)).rejects.toMatchObject({
+      message: "errors:seance.lancementImpossible",
+    })
+    expect(await lignes("SELECT * FROM lancement")).toEqual([])
+    expect(seanceOuverte(1)?.lancement).toBeNull()
+  })
+
+  it("clôt aussitôt un lancement écrit après la fin de la séance", async () => {
+    const { crochets } = contexte
+
+    await appel("/seances/1/fin")
+    await crochets.ouverture?.(0)
+
+    expect(
+      await lignes(
+        "SELECT statut, date_cloture IS NOT NULL AS close FROM lancement",
+      ),
+    ).toEqual([{ statut: "CLOSE", close: true }])
+
+    // La clôture de cette partie ne touche plus à rien.
+    await expect(crochets.cloture?.(0)).resolves.toBeUndefined()
+  })
+
+  it("laisse au quiz suivant l'état de la séance quand l'ancien se clôt", async () => {
+    const ancien = contexte.crochets
+    const setCrochets = vi.spyOn(Game.prototype, "setCrochets")
+
+    await ouvrirQuiz({ idSeance: 1, idQuiz: 1 }, ANIMATEUR)
+
+    const [nouveaux] = setCrochets.mock.calls.at(-1) ?? []
+
+    await nouveaux?.ouverture?.(0)
+
+    const ouvert = seanceOuverte(1)?.lancement
+
+    expect(ouvert).not.toBeNull()
+
+    // L'ancienne partie se clôt (retirée du registre) après coup.
+    await ancien.cloture?.(0)
+
+    expect(seanceOuverte(1)?.lancement).toEqual(ouvert)
+    expect(await lignes("SELECT statut FROM lancement")).toEqual([
+      { statut: "OUVERTE" },
+    ])
+  })
+
+  it("coupe l'avance automatique d'une partie de séance, même demandée", async () => {
+    expect(contexte.partie.settings.autoAdvance.enable).toBe(false)
+
+    const reponseHttp = await reglages({
+      generatedUsernames: false,
+      answersOnly: false,
+      autoAdvance: { enable: true, responsesDelay: 5, leaderboardDelay: 5 },
+    })
+
+    expect(reponseHttp.status).toBe(200)
+    expect(await reponseHttp.json()).toMatchObject({
+      settings: { autoAdvance: { enable: false } },
+    })
+    expect(contexte.partie.settings.autoAdvance.enable).toBe(false)
+  })
+
+  it("borne le délai de lecture et la durée lus en base", () => {
+    const question = (options: Record<string, unknown>, duree: number) => ({
+      type: "QCM",
+      enonce: "Q",
+      dureeSecondes: duree,
+      pointsMax: 1000,
+      propositions: [
+        { libelle: "A", estCorrecte: true, points: 1000 },
+        { libelle: "B", estCorrecte: false, points: 0 },
+      ],
+      options: { ...OPTIONS, ...options },
+    })
+    const quizz = versMoteur({
+      titre: "Q",
+      questions: [
+        question({ delaiLecture: 0 }, 2),
+        question({ delaiLecture: 60 }, 900),
+        question({ delaiLecture: null }, 30),
+        question({ delaiLecture: "5" }, 30),
+        question({ delaiLecture: 7 }, 45),
+      ],
+    } as unknown as Parameters<typeof versMoteur>[0])
+
+    expect(quizz.questions.map((q) => [q.cooldown, q.time])).toEqual([
+      [3, 5],
+      [15, 300],
+      [3, 30],
+      [3, 30],
+      [7, 45],
+    ])
+  })
+
+  it("joue la question avec le vrai moteur : base et minuteur sur la même échéance", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] })
+
+    try {
+      const manager = contexte.fake.createSocket("socket-manager", "manager")
+
+      contexte.partie.reconnect(manager)
+
+      const lacle = etudiant("lacle", "LaClé")
+
+      void contexte.partie.start(manager)
+      // Début (3 s), décompte (3 s), annonce (2 s), lecture (3 s).
+      await vi.advanceTimersByTimeAsync(11_000)
+      // L'écriture du lancement en base se termine.
+      await vi.waitFor(() => {
+        expect(contexte.partie.accepteReponses).toBe(true)
+      })
+
+      const ouvertLe = Date.now()
+      const [ouvert] = await lignes(
+        "SELECT statut, date_cloture_prevue FROM lancement",
+      )
+
+      expect(ouvert.statut).toBe("OUVERTE")
+      expect(
+        (ouvert.date_cloture_prevue as Date).getTime() - ouvertLe,
+      ).toBeLessThanOrEqual(30_000)
+      expect(contexte.fake.lastStatus(contexte.partie.gameId)).toMatchObject({
+        name: STATUS.SELECT_ANSWER,
+        data: { time: 30 },
+      })
+
+      await vi.advanceTimersByTimeAsync(
+        (ouvert.date_cloture_prevue as Date).getTime() - Date.now() - 1,
+      )
+
+      expect(contexte.partie.accepteReponses).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(contexte.partie.accepteReponses).toBe(false)
+      await vi.waitFor(async () => {
+        expect(await lignes("SELECT statut FROM lancement")).toEqual([
+          { statut: "CLOSE" },
+        ])
+      })
+      expect(erreur(lacle)).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
