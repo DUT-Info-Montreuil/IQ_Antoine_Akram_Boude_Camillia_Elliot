@@ -69,5 +69,25 @@
   "streak": "Answer streak",
   "pinDigit": "PIN digit {{position}}",
   "questionClose": "Time's up: the question is closed",
-  "questionCloseEnseignant": "The teacher closed the question"
+  "questionCloseEnseignant": "The teacher closed the question",
+  "seance": {
+    "rejoindreTitre": "Join a quiz",
+    "rejoindreAide": "The code is shown on the classroom screen, under the QR code.",
+    "codeLabel": "6-digit code",
+    "continuer": "Continue",
+    "lienSeance": "The link only gives access to the current session.",
+    "retour": "Back",
+    "seance": "Session {{code}}",
+    "pseudoTitre": "Your nickname for this quiz",
+    "pseudoAide": "It is the only name shown on the classroom screen. Your real name never appears.",
+    "pseudoLabel": "Nickname",
+    "pseudoValide": "Valid nickname",
+    "prendreSuggestion": "Use “{{pseudo}}”",
+    "conseilPlume": "Pick a fun nickname, but keep it polite!",
+    "rejoindre": "Join the session",
+    "connecte": "Connected",
+    "deconnecte": "Offline",
+    "cestParti": "Here we go, <pseudo>{{pseudo}}</pseudo>!",
+    "attenteAide": "Keep an eye on the classroom screen: the question arrives as soon as the teacher starts it."
+  }
 }

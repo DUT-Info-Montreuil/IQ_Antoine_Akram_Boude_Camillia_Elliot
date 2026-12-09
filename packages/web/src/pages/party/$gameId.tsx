@@ -21,6 +21,11 @@ import {
   createStatus,
   type Status,
 } from "@razzia/web/features/game/utils/createStatus"
+import AttenteSeance from "@razzia/web/features/seance/components/AttenteSeance"
+import {
+  lireSeanceEtudiant,
+  oublierSeanceEtudiant,
+} from "@razzia/web/features/seance/etudiant"
 
 const DELAI_CLOTURE_MS = 2000
 
@@ -28,7 +33,7 @@ const PlayerGamePage = () => {
   const navigate = useNavigate()
   const { socket, isConnected } = useSocket()
   const { gameId: gameIdParam } = useParams({ from: "/party/$gameId" })
-  const { status, updatePlayer, resetPlayer } = usePlayerStore()
+  const { status, player: joueur, updatePlayer, resetPlayer } = usePlayerStore()
   const { setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
   const syncedRef = useRef(false)
@@ -157,6 +162,7 @@ const PlayerGamePage = () => {
   useEvent(EVENTS.GAME.RESET, (message) => {
     localStorage.removeItem("game_pin")
     localStorage.removeItem("game_id")
+    oublierSeanceEtudiant()
     navigate({ to: "/" })
     resetPlayer()
     setQuestionStates(null)
@@ -174,6 +180,22 @@ const PlayerGamePage = () => {
 
   if (!status) {
     return null
+  }
+
+  // IQ (CU 2.2) : en séance, l'attente du lancement du quiz est l'écran S2.
+  const seance = lireSeanceEtudiant()
+  const enAttente =
+    status.name === STATUS.WAIT &&
+    (status.data as { text?: string }).text === "game:waitingForPlayers"
+
+  if (seance && enAttente) {
+    return (
+      <AttenteSeance
+        pseudo={joueur?.username ?? seance.pseudo}
+        titreCours={seance.titreCours}
+        connecte={isConnected}
+      />
+    )
   }
 
   return (
