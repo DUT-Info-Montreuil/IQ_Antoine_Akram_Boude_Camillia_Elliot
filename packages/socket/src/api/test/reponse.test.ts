@@ -682,3 +682,91 @@ describe("calculer le score (SCRUM-32)", () => {
     )
   })
 })
+
+describe("afficher le résultat après question (SCRUM-33)", () => {
+  it("compte les réponses enregistrées en base pour la question close", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+    const bob = etudiant("bob", "Bob")
+    const carole = etudiant("carole", "Carole")
+    const dede = etudiant("dede", "Dédé")
+
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [0, 2])
+    await repondre(contexte.partie, bob, [0, 1])
+    await repondre(contexte.partie, carole, [2])
+    await repondre(contexte.partie, dede, [])
+    await fermerQuestion()
+
+    const enBase = await lignes(
+      "SELECT contenu FROM reponse ORDER BY id_reponse",
+    )
+
+    expect(enBase).toHaveLength(4)
+    await expect(contexte.crochets.statistiques?.(0)).resolves.toEqual({
+      // Clé-valeur : LaClé, Bob ; Relationnel : Bob ; Document : LaClé, Carole.
+      parProposition: [2, 1, 2],
+      total: 4,
+    })
+  })
+
+  it("ne compte que les réponses de la question close, pas celles d'une autre", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [0, 2])
+    await fermerQuestion()
+    await ouvrirQuestion(1)
+    await repondre(contexte.partie, lacle, [1])
+    await contexte.crochets.cloture?.(1)
+
+    await expect(contexte.crochets.statistiques?.(1)).resolves.toEqual({
+      parProposition: [0, 1, 0],
+      total: 1,
+    })
+    // La question 0 n'est plus la dernière close : le moteur retombe sur ses réponses.
+    await expect(contexte.crochets.statistiques?.(0)).rejects.toThrow()
+  })
+
+  it("ignore un contenu mal formé ou une proposition inconnue sans fausser le total", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [0])
+    await fermerQuestion()
+    const [{ id }] = (await lignes(
+      "SELECT id_proposition AS id FROM proposition ORDER BY id_question, ordre LIMIT 1",
+    )) as Array<{ id: number }>
+
+    await contexte.base.query(
+      `UPDATE reponse SET contenu = '[999, ${id}, ${id}]'::jsonb`,
+    )
+
+    await expect(contexte.crochets.statistiques?.(0)).resolves.toEqual({
+      parProposition: [1, 0, 0],
+      total: 1,
+    })
+
+    await contexte.base.query(`UPDATE reponse SET contenu = '"texte"'::jsonb`)
+
+    await expect(contexte.crochets.statistiques?.(0)).resolves.toEqual({
+      parProposition: [0, 0, 0],
+      total: 1,
+    })
+  })
+
+  it("refuse les statistiques avant toute clôture", async () => {
+    await ouvrirQuestion()
+
+    await expect(contexte.crochets.statistiques?.(0)).rejects.toThrow()
+  })
+
+  it("règle le moteur sur le mode d'affichage du quiz (E4)", async () => {
+    await contexte.base.query(`UPDATE quiz SET mode_affichage = 'STATISTIQUES'`)
+
+    const definirAffichage = vi.spyOn(Game.prototype, "definirAffichage")
+
+    await ouvrirQuiz({ idSeance: 1, idQuiz: 1 }, ANIMATEUR)
+
+    expect(definirAffichage).toHaveBeenLastCalledWith("STATISTIQUES")
+  })
+})

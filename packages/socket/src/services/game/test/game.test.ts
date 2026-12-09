@@ -1,6 +1,7 @@
 import fs from "fs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Question, Quizz } from "@razzia/common/types/game"
+import type { Socket } from "@razzia/common/types/game/socket"
 import {
   EVENTS,
   NO_TIME_LIMIT,
@@ -1193,6 +1194,177 @@ describe("score and rank (IQ, SCRUM-32)", () => {
     expect(status("alice")).toMatchObject({
       name: STATUS.FINISHED,
       data: { rank: 2 },
+    })
+  })
+})
+
+describe("display after a question (IQ, SCRUM-33)", () => {
+  const twoQuestions = () =>
+    createQuizz([
+      createQuestion({ question: "Q1 ?", note: "Voir la page 3" }),
+      createQuestion({ question: "Q2 ?" }),
+    ])
+  const answerAll = async (game: Game, [alice, bob]: Socket[]) => {
+    game.selectAnswer(alice, [0])
+    game.selectAnswer(bob, [2])
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it("STATISTIQUES: shows the manager the right answer and the counts read from the database", async () => {
+    const quizz = twoQuestions()
+    const { game, sockets, start, status } = setup(quizz)
+    const statistiques = vi.fn(() =>
+      Promise.resolve({ parProposition: [3, 0, 1, 0], total: 4 }),
+    )
+
+    game.definirAffichage("STATISTIQUES")
+    game.setCrochets({ statistiques })
+    await start()
+    await answerAll(game, sockets)
+
+    expect(statistiques).toHaveBeenCalledWith(0)
+    expect(status(MANAGER)).toEqual({
+      name: STATUS.SHOW_STATS,
+      data: {
+        question: "Q1 ?",
+        answers: ["A", "B", "C", "D"],
+        solutions: [0],
+        media: undefined,
+        type: QUESTION_TYPES.SINGLE,
+        note: "Voir la page 3",
+        repartition: [3, 0, 1, 0],
+        pourcentages: [75, 0, 25, 0],
+        totalReponses: 4,
+        totalJoueurs: 2,
+      },
+    })
+    // Les étudiants ont toujours leur résultat.
+    expect(status("alice")).toMatchObject({
+      name: STATUS.SHOW_RESULT,
+      data: { correct: true },
+    })
+
+    // Pas de classement : « Suivant » passe à la question suivante.
+    game.advance()
+
+    expect(status(game.gameId)).toMatchObject({
+      name: STATUS.SHOW_PREPARED,
+      data: { questionNumber: 2 },
+    })
+  })
+
+  it("STATISTIQUES: falls back to the answers the engine received if the database read fails", async () => {
+    const { game, sockets, start, status } = setup(twoQuestions())
+    const erreur = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+
+    game.definirAffichage("STATISTIQUES")
+    game.setCrochets({
+      statistiques: () => Promise.reject(new Error("base indisponible")),
+    })
+    await start()
+    await answerAll(game, sockets)
+
+    expect(status(MANAGER)).toMatchObject({
+      name: STATUS.SHOW_STATS,
+      data: {
+        repartition: [1, 0, 1, 0],
+        pourcentages: [50, 0, 50, 0],
+        totalReponses: 2,
+      },
+    })
+    expect(erreur).toHaveBeenCalled()
+  })
+
+  it("STATISTIQUES: gives 0 % everywhere when nobody answered, and pads a short count", async () => {
+    const { game, start, status } = setup(twoQuestions())
+
+    game.definirAffichage("STATISTIQUES")
+    game.setCrochets({
+      statistiques: () => Promise.resolve({ parProposition: [], total: 0 }),
+    })
+    await start()
+    game.advance()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(status(MANAGER)).toMatchObject({
+      name: STATUS.SHOW_STATS,
+      data: {
+        repartition: [0, 0, 0, 0],
+        pourcentages: [0, 0, 0, 0],
+        totalReponses: 0,
+        totalJoueurs: 2,
+      },
+    })
+  })
+
+  it("AUCUN: scores and tells the students, leaves the manager screen, and Next opens the next question", async () => {
+    const { game, sockets, start, status, events } = setup(twoQuestions())
+
+    game.definirAffichage("AUCUN")
+    await start()
+    await answerAll(game, sockets)
+
+    expect(status("alice")).toMatchObject({
+      name: STATUS.SHOW_RESULT,
+      data: { correct: true, rank: 1 },
+    })
+    expect(status("bob")).toMatchObject({
+      name: STATUS.SHOW_RESULT,
+      data: { correct: false, myPoints: 0 },
+    })
+
+    game.advance()
+
+    expect(status(game.gameId)).toMatchObject({
+      name: STATUS.SHOW_PREPARED,
+      data: { questionNumber: 2 },
+    })
+
+    const ecransManager = events(MANAGER, EVENTS.GAME.STATUS).map(
+      (e) => (e.data as { name: string }).name,
+    )
+
+    expect(ecransManager).not.toContain(STATUS.SHOW_RESPONSES)
+    expect(ecransManager).not.toContain(STATUS.SHOW_STATS)
+    expect(ecransManager).not.toContain(STATUS.SHOW_LEADERBOARD)
+  })
+
+  it("CLASSEMENT: shows the right answer, then the leaderboard, without reading statistics", async () => {
+    const { game, sockets, start, status } = setup(twoQuestions())
+    const statistiques = vi.fn()
+
+    game.definirAffichage("CLASSEMENT")
+    game.setCrochets({ statistiques })
+    await start()
+    await answerAll(game, sockets)
+
+    expect(status(MANAGER)).toMatchObject({
+      name: STATUS.SHOW_RESPONSES,
+      data: { solutions: [0], responses: { 0: 1, 2: 1 } },
+    })
+
+    game.advance()
+
+    expect(status(MANAGER)?.name).toBe(STATUS.SHOW_LEADERBOARD)
+    expect(statistiques).not.toHaveBeenCalled()
+  })
+
+  it("ends on the podium after the last question, whatever the display mode", async () => {
+    const { game, sockets, start, status } = setup(
+      createQuizz([createQuestion()]),
+    )
+
+    game.definirAffichage("AUCUN")
+    await start()
+    await answerAll(game, sockets)
+    game.advance()
+
+    expect(status(MANAGER)?.name).toBe(STATUS.FINISHED)
+    expect(status("alice")).toMatchObject({
+      name: STATUS.FINISHED,
+      data: { rank: 1 },
     })
   })
 })

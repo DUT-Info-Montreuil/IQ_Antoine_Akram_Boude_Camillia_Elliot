@@ -14,6 +14,8 @@ export const STATUS = {
   SHOW_RESULT: "SHOW_RESULT",
   SHOW_RESPONSES: "SHOW_RESPONSES",
   SHOW_LEADERBOARD: "SHOW_LEADERBOARD",
+  // IQ (SCRUM-33) : bonne réponse et répartition des réponses (écran E5b).
+  SHOW_STATS: "SHOW_STATS",
   FINISHED: "FINISHED",
   SUMMARY: "SUMMARY",
   WAIT: "WAIT",
@@ -73,6 +75,26 @@ interface ManagerExtraStatus {
     note?: string
   }
   SHOW_LEADERBOARD: { oldLeaderboard: Player[]; leaderboard: Player[] }
+  /**
+   * IQ (SCRUM-33) : statistiques d'une question de séance, lues en base après
+   * la clôture. Anonymes : aucun nom d'étudiant.
+   */
+  SHOW_STATS: {
+    question: string
+    answers: string[]
+    solutions: number[]
+    media?: QuestionMedia
+    type: QuestionType
+    note?: string
+    /** Nombre de réponses qui cochent chaque proposition (même ordre que answers). */
+    repartition: number[]
+    /** Part des réponses qui cochent chaque proposition, en % arrondi. */
+    pourcentages: number[]
+    /** Réponses enregistrées pour la question (une réponse vide compte). */
+    totalReponses: number
+    /** Joueurs de la partie à la clôture. */
+    totalJoueurs: number
+  }
 }
 
 export type PlayerStatusDataMap = CommonStatusDataMap
