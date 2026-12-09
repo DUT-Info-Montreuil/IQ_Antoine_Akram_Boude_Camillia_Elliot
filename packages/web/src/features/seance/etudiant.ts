@@ -1,6 +1,7 @@
 import { StatusCodes } from "http-status-codes"
 import {
   caracteres,
+  clePseudo,
   pseudoSeanceValidator,
 } from "@razzia/common/validators/pseudo"
 import { api, ApiError, unwrap } from "@razzia/web/lib/api"
@@ -97,5 +98,16 @@ export const rejoindreSeance = async (idSeance: number, pseudo: string) => {
     )
   }
 
-  return { ticket: corps.ticket, pseudo: corps.participation.pseudo }
+  const status: StatusCodes = reponse.status
+
+  return {
+    ticket: corps.ticket,
+    pseudo: corps.participation.pseudo,
+    // 200 : cette session était déjà inscrite, le serveur garde son pseudo d'origine.
+    dejaInscrit: status === StatusCodes.OK,
+  }
 }
+
+/** Vrai si le serveur a gardé un autre pseudo que celui demandé (sans casse ni accents). */
+export const pseudoConserve = (demande: string, retenu: string) =>
+  clePseudo(demande) !== clePseudo(retenu)

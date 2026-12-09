@@ -88,6 +88,7 @@
     "connecte": "Connected",
     "deconnecte": "Offline",
     "cestParti": "Here we go, <pseudo>{{pseudo}}</pseudo>!",
-    "attenteAide": "Keep an eye on the classroom screen: the question arrives as soon as the teacher starts it."
+    "attenteAide": "Keep an eye on the classroom screen: the question arrives as soon as the teacher starts it.",
+    "dejaInscrit": "You already joined this session as “{{pseudo}}”"
   }
 }

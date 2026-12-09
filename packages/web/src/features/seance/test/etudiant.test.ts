@@ -4,6 +4,7 @@ import {
   erreurPseudo,
   longueurPseudo,
   nettoyerCode,
+  pseudoConserve,
 } from "@razzia/web/features/seance/etudiant"
 
 describe("code de séance (S0)", () => {
@@ -30,6 +31,11 @@ describe("pseudo (S1)", () => {
     ["Gros Connard", "errors:participation.pseudoRefuse"],
   ])("refuse %j", (pseudo, cle) => {
     expect(erreurPseudo(pseudo)).toBe(cle)
+  })
+
+  it("repère un pseudo d'origine différent de celui demandé", () => {
+    expect(pseudoConserve("Marie", "Luc")).toBe(true)
+    expect(pseudoConserve(" élise ", "Elise")).toBe(false)
   })
 
   it("compte un emoji composé pour un caractère", () => {

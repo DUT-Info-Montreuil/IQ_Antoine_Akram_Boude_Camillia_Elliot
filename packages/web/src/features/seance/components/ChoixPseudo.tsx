@@ -16,6 +16,7 @@ import {
   erreurPseudo,
   ErreurInscription,
   longueurPseudo,
+  pseudoConserve,
   rejoindreSeance,
 } from "@razzia/web/features/seance/etudiant"
 import { ApiError } from "@razzia/web/lib/api"
@@ -45,7 +46,15 @@ const ChoixPseudo = ({ acces, onRetour }: Props) => {
 
   const { mutate: rejoindre, isPending } = useMutation({
     mutationFn: (demande: string) => rejoindreSeance(acces.idSeance, demande),
-    onSuccess: ({ ticket, pseudo: retenu }) => {
+    onSuccess: ({ ticket, pseudo: retenu, dejaInscrit }, demande) => {
+      // Même session déjà inscrite : le pseudo d'origine est gardé, on le dit.
+      if (dejaInscrit && pseudoConserve(demande, retenu)) {
+        toast(t("game:seance.dejaInscrit", { pseudo: retenu }), {
+          icon: "ℹ️",
+          duration: 6000,
+        })
+      }
+
       enregistrerSeanceEtudiant({ ...acces, pseudo: retenu })
       updatePlayer({
         joinTicket: ticket,
