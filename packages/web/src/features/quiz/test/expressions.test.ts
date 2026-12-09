@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import { requete } from "@razzia/web/features/cours/api/http"
 import { expressionsHttp, expressionsMock } from "@razzia/web/features/quiz/api"
+import { combinerResultats } from "@razzia/web/features/quiz/expressions"
+import { evaluerReponseLibre } from "@razzia/web/features/quiz/validation"
 import { ApiError } from "@razzia/web/lib/api"
 
 vi.mock("@razzia/web/features/cours/api/mock", () => ({
@@ -84,5 +86,58 @@ describe("expressionsHttp.tester", () => {
     await expect(expressionsHttp.tester("a", ["a"])).rejects.toMatchObject({
       status: 403,
     })
+  })
+})
+
+describe("combinerResultats", () => {
+  const expressions = [
+    { motif: "^paris$", points: 1000 },
+    { motif: "pari", points: 500 },
+    { motif: "lyon", points: 200 },
+  ]
+
+  const exemples = ["Paris", "  PARÍS ", "Londres", "parigot"]
+
+  const tester = (motif: string) => expressionsMock.tester(motif, exemples)
+
+  it("retient la meilleure expression et les bons numéros, comme evaluerReponseLibre", async () => {
+    const resultatsParExpression = await Promise.all(
+      expressions.map((e) => tester(e.motif)),
+    )
+    const combines = combinerResultats({
+      expressions,
+      resultatsParExpression,
+      exemples,
+    })
+
+    expect(combines).toEqual([
+      { texte: "Paris", nettoye: "paris", reconnuePar: [1, 2], points: 1000 },
+      {
+        texte: "  PARÍS ",
+        nettoye: "paris",
+        reconnuePar: [1, 2],
+        points: 1000,
+      },
+      { texte: "Londres", nettoye: "londres", reconnuePar: [], points: null },
+      { texte: "parigot", nettoye: "parigot", reconnuePar: [2], points: 500 },
+    ])
+    expect(combines.map((c) => c.points)).toEqual(
+      exemples.map((texte) => evaluerReponseLibre(expressions, texte)),
+    )
+  })
+
+  it("ignore une expression en erreur dans le calcul", async () => {
+    const resultatsParExpression = [null, await tester("pari"), null]
+
+    expect(
+      combinerResultats({ expressions, resultatsParExpression, exemples }).map(
+        (c) => [c.reconnuePar, c.points],
+      ),
+    ).toEqual([
+      [[2], 500],
+      [[2], 500],
+      [[], null],
+      [[2], 500],
+    ])
   })
 })

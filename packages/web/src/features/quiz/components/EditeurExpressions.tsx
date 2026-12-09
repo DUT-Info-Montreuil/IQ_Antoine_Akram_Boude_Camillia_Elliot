@@ -1,11 +1,21 @@
+import { useMutation } from "@tanstack/react-query"
 import clsx from "clsx"
-import { CircleCheck, CircleHelp, FlaskConical, Plus, X } from "lucide-react"
+import {
+  CircleCheck,
+  CircleHelp,
+  FlaskConical,
+  Info,
+  Plus,
+  X,
+} from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type {
   ExpressionSaisie,
   QuestionSaisie,
 } from "@razzia/web/features/quiz/types"
+import Loader from "@razzia/web/components/Loader"
+import { bouton } from "@razzia/web/features/cours/ui"
 import {
   afficher,
   champPoints,
@@ -14,11 +24,18 @@ import {
   nombre,
 } from "@razzia/web/features/quiz/components/champs"
 import {
+  combinerResultats,
+  type ResultatExemple,
+} from "@razzia/web/features/quiz/expressions"
+import { testerExpressions } from "@razzia/web/features/quiz/queries"
+import {
+  compatibleRe2,
+  compiler,
+  contientAccents,
   type ErreurSaisie,
-  evaluerReponseLibre,
   EXPRESSIONS_MAX,
-  normaliserReponse,
 } from "@razzia/web/features/quiz/validation"
+import { ApiError } from "@razzia/web/lib/api"
 
 interface Props {
   question: QuestionSaisie
@@ -26,18 +43,113 @@ interface Props {
   onChange: (changements: Partial<QuestionSaisie>) => void
 }
 
+/** Expression que le serveur saura compiler (non vide, valide, syntaxe RE2). */
+const testable = (motif: string) =>
+  motif.trim() !== "" && compiler(motif) !== null && compatibleRe2(motif)
+
+/** Erreur affichée dès la saisie : syntaxe refusée par le moteur RE2. */
+const erreurRe2 = (motif: string) =>
+  motif.trim() !== "" && compiler(motif) !== null && !compatibleRe2(motif)
+    ? "errors:quiz.expressionNonSupportee"
+    : undefined
+
+const lignesDe = (exemples: string) =>
+  exemples.split("\n").filter((ligne) => ligne.trim())
+
+const signature = (expressions: ExpressionSaisie[], exemples: string[]) =>
+  JSON.stringify({ expressions, exemples })
+
 /**
- * Test des expressions sur des exemples de réponses (CU 1.3, étape 3).
- * Fait localement en attendant POST /api/quiz/expressions/test (SCRUM-56).
+ * Test des expressions sur des exemples (CU 1.3, étape 3) : un appel à
+ * POST /api/quiz/expressions/test par expression (mock par défaut). Les
+ * résultats ne valent que pour la saisie testée : dès qu'un exemple ou une
+ * expression change, ils ne sont plus affichés.
  */
-const TestExpressions = ({
-  expressions,
-}: {
-  expressions: ExpressionSaisie[]
-}) => {
+const useTestExpressions = (expressions: ExpressionSaisie[]) => {
   const [exemples, setExemples] = useState("")
+  const lignes = lignesDe(exemples)
+  const test = useMutation({ mutationFn: testerExpressions })
+  const actuel =
+    test.variables !== undefined &&
+    signature(test.variables.expressions, test.variables.exemples) ===
+      signature(expressions, lignes)
+  const resultats =
+    actuel && test.data
+      ? combinerResultats({
+          expressions,
+          resultatsParExpression: test.data.resultatsParExpression,
+          exemples: lignes,
+        })
+      : null
+  let erreurGlobale: string | null = null
+
+  if (actuel && test.error) {
+    erreurGlobale =
+      test.error instanceof ApiError
+        ? test.error.key
+        : "errors:quiz.testExpressionEchoue"
+  }
+
+  return {
+    exemples,
+    setExemples,
+    lignes,
+    peutTester:
+      lignes.length > 0 &&
+      expressions.some((e) => testable(e.motif)) &&
+      !test.isPending,
+    lancer: () => test.mutate({ expressions, exemples: lignes }),
+    enCours: test.isPending,
+    resultats,
+    erreursParExpression: actuel && test.data ? test.data.erreurs : [],
+    erreurGlobale,
+    perimes: test.variables !== undefined && !actuel && !test.isPending,
+  }
+}
+
+type EtatTest = ReturnType<typeof useTestExpressions>
+
+const LigneResultat = ({ resultat }: { resultat: ResultatExemple }) => {
   const { t } = useTranslation()
-  const lignes = exemples.split("\n").filter((l) => l.trim())
+  const { texte, nettoye, reconnuePar, points } = resultat
+
+  return (
+    <li
+      className={clsx(
+        "flex items-center gap-3 rounded-xl px-3 py-2",
+        points === null ? "bg-iq-or/20" : "bg-iq-sauge/30",
+      )}
+    >
+      {points === null ? (
+        <CircleHelp className="size-5 shrink-0 text-iq-foret" />
+      ) : (
+        <CircleCheck className="size-5 shrink-0 text-iq-olive" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="font-semibold whitespace-pre-wrap">{texte}</span>
+        <span className="block font-mono text-xs text-iq-gris">
+          {t("manager:quiz.reponseNettoyee", { texte: nettoye })}
+        </span>
+        {reconnuePar.length > 0 && (
+          <span className="block text-xs font-semibold text-iq-olive">
+            {t("manager:quiz.reconnuePar", {
+              numeros: reconnuePar.join(", "),
+            })}
+          </span>
+        )}
+      </span>
+      <span className="shrink-0 font-bold">
+        {points === null
+          ? t("manager:quiz.aCorriger")
+          : t("manager:quiz.nbPoints", { nb: points })}
+      </span>
+    </li>
+  )
+}
+
+const TestExpressions = ({ etat }: { etat: EtatTest }) => {
+  const { t } = useTranslation()
+  const { exemples, setExemples, resultats, erreurGlobale, perimes } = etat
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-iq-fond p-5">
@@ -57,42 +169,39 @@ const TestExpressions = ({
         />
       </label>
 
-      {lignes.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-live="polite">
-          {lignes.map((ligne, index) => {
-            const points = evaluerReponseLibre(expressions, ligne)
+      <button
+        type="button"
+        className={clsx(bouton.sombre, "w-fit py-2")}
+        disabled={!etat.peutTester}
+        onClick={etat.lancer}
+      >
+        {etat.enCours ? (
+          <Loader className="size-4 text-white" />
+        ) : (
+          <FlaskConical className="size-4" />
+        )}
+        {etat.enCours
+          ? t("manager:quiz.testEnCours")
+          : t("manager:quiz.tester")}
+      </button>
 
-            return (
-              <li
-                key={index}
-                className={clsx(
-                  "flex items-center gap-3 rounded-xl px-3 py-2",
-                  points === null ? "bg-iq-or/20" : "bg-iq-sauge/30",
-                )}
-              >
-                {points === null ? (
-                  <CircleHelp className="size-5 shrink-0 text-iq-foret" />
-                ) : (
-                  <CircleCheck className="size-5 shrink-0 text-iq-olive" />
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="font-semibold">{ligne}</span>
-                  <span className="block font-mono text-xs text-iq-gris">
-                    {t("manager:quiz.reponseNettoyee", {
-                      texte: normaliserReponse(ligne),
-                    })}
-                  </span>
-                </span>
-                <span className="shrink-0 font-bold">
-                  {points === null
-                    ? t("manager:quiz.aCorriger")
-                    : t("manager:quiz.nbPoints", { nb: points })}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      <div className="flex flex-col gap-2" aria-live="polite">
+        {erreurGlobale && <MessageErreur cle={erreurGlobale} />}
+
+        {perimes && (
+          <p className="text-sm text-iq-gris">
+            {t("manager:quiz.resultatsPerimes")}
+          </p>
+        )}
+
+        {resultats && (
+          <ul className="flex flex-col gap-2">
+            {resultats.map((resultat, index) => (
+              <LigneResultat key={index} resultat={resultat} />
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   )
 }
@@ -105,6 +214,7 @@ const EditeurExpressions = ({ question, erreurs, onChange }: Props) => {
   const { t } = useTranslation()
   const erreur = erreurDe(erreurs)
   const { expressions, pointsMax } = question
+  const etatTest = useTestExpressions(expressions)
 
   const modifier = (index: number, changements: Partial<ExpressionSaisie>) =>
     onChange({
@@ -130,8 +240,10 @@ const EditeurExpressions = ({ question, erreurs, onChange }: Props) => {
       )}
 
       {expressions.map((expression, index) => {
-        const erreurMotif = erreur("expressions", index, "motif")
+        const erreurMotif =
+          erreur("expressions", index, "motif") ?? erreurRe2(expression.motif)
         const erreurPoints = erreur("expressions", index, "points")
+        const erreurTest = etatTest.erreursParExpression[index] ?? undefined
 
         return (
           <div key={index} className="flex flex-col gap-1">
@@ -143,7 +255,7 @@ const EditeurExpressions = ({ question, erreurs, onChange }: Props) => {
                 <input
                   className={clsx(
                     "min-w-0 flex-1 bg-transparent px-1 py-2 focus:outline-none",
-                    erreurMotif && "text-red-600",
+                    (erreurMotif ?? erreurTest) && "text-red-600",
                   )}
                   value={expression.motif}
                   placeholder={t("manager:quiz.motifPlaceholder")}
@@ -190,7 +302,13 @@ const EditeurExpressions = ({ question, erreurs, onChange }: Props) => {
                 <X className="size-4" />
               </button>
             </div>
-            <MessageErreur cle={erreurMotif ?? erreurPoints} />
+            <MessageErreur cle={erreurMotif ?? erreurTest ?? erreurPoints} />
+            {contientAccents(expression.motif) && (
+              <span className="flex items-center gap-2 text-sm text-iq-gris">
+                <Info className="size-4 shrink-0 text-iq-or" />
+                {t("manager:quiz.motifAvecAccents")}
+              </span>
+            )}
           </div>
         )
       })}
@@ -219,7 +337,7 @@ const EditeurExpressions = ({ question, erreurs, onChange }: Props) => {
         {t("manager:quiz.expressionsBareme")}
       </p>
 
-      <TestExpressions expressions={expressions} />
+      <TestExpressions etat={etatTest} />
     </fieldset>
   )
 }
