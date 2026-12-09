@@ -133,7 +133,15 @@
     "lancerQuestion": "Start question {{numero}}",
     "etapeDuDeroule": "Step {{etape}} / {{total}} of the outline",
     "questionsIgnorees": "{{nb}} matching or free-answer question(s) will be skipped: the session engine only plays MCQs for now.",
-    "cloreQuestion": "Close the question now"
+    "cloreQuestion": "Close the question now",
+    "questionNumero": "Question {{numero}} / {{total}}",
+    "points": "{{points}} points",
+    "rejoindreRetard": "To join late:",
+    "codeCourt": "code",
+    "reponsesRecues": "/ {{total}} answers",
+    "tempsRestant": "{{secondes}} seconds left",
+    "lectureEnCours": "Answers open in {{secondes}} s",
+    "minuteurServeur": "the server timer is authoritative"
   },
   "quiz": {
     "quiz": "Quiz",

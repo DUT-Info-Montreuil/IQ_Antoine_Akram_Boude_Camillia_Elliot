@@ -18,6 +18,7 @@ import {
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
 import { createStatus } from "@razzia/web/features/game/utils/createStatus"
+import QuestionEnCours from "@razzia/web/features/seance/components/QuestionEnCours"
 import SalleAttente from "@razzia/web/features/seance/components/SalleAttente"
 import { contexteSeanceSchema } from "@razzia/web/features/seance/contexte"
 
@@ -26,7 +27,14 @@ const ManagerGamePage = () => {
   const { gameId: gameIdParam } = useParams({ from: "/party/manager/$gameId" })
   const contexte = Route.useSearch()
   const { socket, isConnected } = useSocket()
-  const { gameId, status, updateManager, resetManager } = useManagerStore()
+  const {
+    gameId,
+    status,
+    inviteCode: codeInvitation,
+    players: joueurs,
+    updateManager,
+    resetManager,
+  } = useManagerStore()
   const { setQuestionStates } = useQuestionStore()
   const { t } = useTranslation()
 
@@ -164,18 +172,50 @@ const ManagerGamePage = () => {
     )
   }
 
+  // IQ (SCRUM-27) : question en cours au projecteur, selon la maquette E5.
+  // Son bouton « Clore la question maintenant » passe par handleSkip.
+  const projection = {
+    inviteCode: codeInvitation ?? "",
+    contexte,
+    onClore: handleSkip,
+  }
+
+  if (contexte.seance && status.name === STATUS.SHOW_QUESTION) {
+    return (
+      <QuestionEnCours
+        key="lecture"
+        phase="lecture"
+        question={status.data.question}
+        propositions={[]}
+        media={status.data.media}
+        duree={status.data.cooldown}
+        totalJoueurs={joueurs.length}
+        {...projection}
+      />
+    )
+  }
+
+  if (contexte.seance && status.name === STATUS.SELECT_ANSWER) {
+    return (
+      <QuestionEnCours
+        key="reponse"
+        phase="reponse"
+        question={status.data.question}
+        propositions={status.data.answers}
+        media={status.data.media}
+        duree={status.data.time}
+        totalJoueurs={status.data.totalPlayer}
+        {...projection}
+      />
+    )
+  }
+
   return (
     <GameWrapper
       statusName={status.name}
       onNext={handleSkip}
       onBack={status.name === STATUS.SHOW_ROOM ? handleBack : undefined}
       manager
-      // IQ (SCRUM-31) : en séance, « Passer » clôt la question pour tous.
-      nextLabel={
-        contexte.seance && status.name === STATUS.SELECT_ANSWER
-          ? "manager:seance.cloreQuestion"
-          : undefined
-      }
     >
       {CurrentComponent && <CurrentComponent data={status.data as never} />}
     </GameWrapper>

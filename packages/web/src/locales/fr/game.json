@@ -87,6 +87,11 @@
     "deconnecte": "Hors ligne",
     "cestParti": "C’est parti, <pseudo>{{pseudo}}</pseudo> !",
     "attenteAide": "Gardez un œil sur l’écran de la salle : la question arrive dès que l’enseignant la lance.",
-    "dejaInscrit": "Vous êtes déjà inscrit à cette séance sous le pseudo « {{pseudo}} »"
+    "dejaInscrit": "Vous êtes déjà inscrit à cette séance sous le pseudo « {{pseudo}} »",
+    "questionNumero": "Question {{numero}} / {{total}}",
+    "secondes": "{{secondes}} s",
+    "reponsesDans": "Les réponses s'ouvrent dans {{secondes}} s",
+    "valider": "Valider ma réponse",
+    "uneSeuleReponse": "Une seule réponse, non modifiable après validation."
   }
 }

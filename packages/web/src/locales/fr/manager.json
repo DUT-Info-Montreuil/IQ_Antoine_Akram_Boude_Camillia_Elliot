@@ -130,7 +130,15 @@
     "lancerQuestion": "Lancer la question {{numero}}",
     "etapeDuDeroule": "Étape {{etape}} / {{total}} du déroulé",
     "questionsIgnorees": "{{nb}} question(s) « points à relier » ou « réponse libre » ne seront pas jouées : le moteur de séance ne gère encore que les QCM.",
-    "cloreQuestion": "Clore la question maintenant"
+    "cloreQuestion": "Clore la question maintenant",
+    "questionNumero": "Question {{numero}} / {{total}}",
+    "points": "{{points}} points",
+    "rejoindreRetard": "Pour rejoindre en retard :",
+    "codeCourt": "code",
+    "reponsesRecues": "/ {{total}} réponses",
+    "tempsRestant": "{{secondes}} secondes restantes",
+    "lectureEnCours": "Les réponses s'ouvrent dans {{secondes}} s",
+    "minuteurServeur": "le minuteur du serveur fait foi"
   },
   "quiz": {
     "quiz": "Quiz",

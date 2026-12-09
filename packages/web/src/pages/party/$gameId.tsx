@@ -22,6 +22,7 @@ import {
   type Status,
 } from "@razzia/web/features/game/utils/createStatus"
 import AttenteSeance from "@razzia/web/features/seance/components/AttenteSeance"
+import RepondreQuestion from "@razzia/web/features/seance/components/RepondreQuestion"
 import {
   lireSeanceEtudiant,
   oublierSeanceEtudiant,
@@ -187,6 +188,33 @@ const PlayerGamePage = () => {
   const enAttente =
     status.name === STATUS.WAIT &&
     (status.data as { text?: string }).text === "game:waitingForPlayers"
+
+  // IQ (SCRUM-27) : en séance, lecture puis réponse selon la maquette S3.
+  if (seance && status.name === STATUS.SHOW_QUESTION) {
+    return (
+      <RepondreQuestion
+        key="lecture"
+        phase="lecture"
+        question={status.data.question}
+        propositions={[]}
+        media={status.data.media}
+        duree={status.data.cooldown}
+      />
+    )
+  }
+
+  if (seance && status.name === STATUS.SELECT_ANSWER) {
+    return (
+      <RepondreQuestion
+        key="reponse"
+        phase="reponse"
+        question={status.data.question}
+        propositions={status.data.answers}
+        media={status.data.media}
+        duree={status.data.time}
+      />
+    )
+  }
 
   if (seance && enAttente) {
     return (
