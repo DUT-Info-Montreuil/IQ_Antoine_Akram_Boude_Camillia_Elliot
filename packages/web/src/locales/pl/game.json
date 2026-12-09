@@ -91,6 +91,8 @@
     "secondes": "{{secondes}} s",
     "reponsesDans": "Answers open in {{secondes}} s",
     "valider": "Submit my answer",
-    "uneSeuleReponse": "Only one answer, which cannot be changed once submitted."
+    "uneSeuleReponse": "Only one answer, which cannot be changed once submitted.",
+    "quizCommence": "The quiz is starting",
+    "preparezVous": "Get ready"
   }
 }

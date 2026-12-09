@@ -18,6 +18,7 @@ import {
   isKeyOf,
 } from "@razzia/web/features/game/utils/constants"
 import { createStatus } from "@razzia/web/features/game/utils/createStatus"
+import AnnonceQuestion from "@razzia/web/features/seance/components/AnnonceQuestion"
 import QuestionEnCours from "@razzia/web/features/seance/components/QuestionEnCours"
 import SalleAttente from "@razzia/web/features/seance/components/SalleAttente"
 import { contexteSeanceSchema } from "@razzia/web/features/seance/contexte"
@@ -178,6 +179,22 @@ const ManagerGamePage = () => {
     inviteCode: codeInvitation ?? "",
     contexte,
     onClore: handleSkip,
+  }
+
+  if (contexte.seance && status.name === STATUS.SHOW_START) {
+    return (
+      <AnnonceQuestion key="debut" titreQuiz={status.data.subject} projecteur />
+    )
+  }
+
+  if (contexte.seance && status.name === STATUS.SHOW_PREPARED) {
+    return (
+      <AnnonceQuestion
+        key={status.data.questionNumber}
+        numero={status.data.questionNumber}
+        projecteur
+      />
+    )
   }
 
   if (contexte.seance && status.name === STATUS.SHOW_QUESTION) {

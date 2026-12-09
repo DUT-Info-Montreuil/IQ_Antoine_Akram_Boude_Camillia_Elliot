@@ -92,6 +92,8 @@
     "secondes": "{{secondes}} s",
     "reponsesDans": "Les réponses s'ouvrent dans {{secondes}} s",
     "valider": "Valider ma réponse",
-    "uneSeuleReponse": "Une seule réponse, non modifiable après validation."
+    "uneSeuleReponse": "Une seule réponse, non modifiable après validation.",
+    "quizCommence": "Le quiz commence",
+    "preparezVous": "Préparez-vous"
   }
 }
