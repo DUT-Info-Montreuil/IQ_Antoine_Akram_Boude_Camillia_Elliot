@@ -240,11 +240,11 @@ describe("réponses à un QCM (CU 2.3)", () => {
     })
     // Réponse quasi immédiate : près du double des points de réponse.
     expect(ligne.points_classement as number).toBeGreaterThan(1990)
-    expect(contexte.selectAnswer).toHaveBeenLastCalledWith(
-      lacle,
-      [0, 2],
-      ligne.points_classement,
-    )
+    // SCRUM-32 : le moteur classe avec les points de la base et le temps de réponse.
+    expect(contexte.selectAnswer).toHaveBeenLastCalledWith(lacle, [0, 2], {
+      points: ligne.points_classement,
+      tempsReponseMs: 30_000 - (ligne.temps_restant_ms as number),
+    })
     expect(
       await lignes(
         "SELECT p.pseudo, u.login, u.role FROM participation p JOIN utilisateur u ON u.id_utilisateur = p.id_etudiant",
@@ -378,11 +378,10 @@ describe("clôture d'une question (SCRUM-31)", () => {
         "SELECT l.statut, r.date_reponse <= l.date_cloture AS avant FROM reponse r JOIN lancement l USING (id_lancement)",
       ),
     ).toEqual([{ statut: "CLOSE", avant: true }])
-    expect(contexte.selectAnswer).toHaveBeenCalledWith(
-      lacle,
-      [0, 2],
-      expect.any(Number),
-    )
+    expect(contexte.selectAnswer).toHaveBeenCalledWith(lacle, [0, 2], {
+      points: expect.any(Number) as number,
+      tempsReponseMs: expect.any(Number) as number,
+    })
 
     await envoi
 
@@ -621,5 +620,65 @@ describe("lancer une question (SCRUM-27)", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("calculer le score (SCRUM-32)", () => {
+  it("retire la pénalité saisie dans E4 au classement d'une mauvaise réponse, pas à la note", async () => {
+    await contexte.base.query(
+      `UPDATE question SET options = jsonb_set(options, '{penalite}', '150')`,
+    )
+
+    const setCrochets = vi.spyOn(Game.prototype, "setCrochets")
+    const { gameId } = await ouvrirQuiz({ idSeance: 1, idQuiz: 1 }, ANIMATEUR)
+    const partie = Registry.getInstance().getGameById(gameId)
+    const [crochets] = setCrochets.mock.calls.at(-1) ?? []
+
+    if (!partie) {
+      throw new Error("Partie du quiz rouvert introuvable")
+    }
+
+    expect(seanceOuverte(1)?.questions[0]).toMatchObject({ penalite: 150 })
+
+    contexte.partie = partie
+    Object.defineProperty(contexte.partie, "accepteReponses", {
+      value: true,
+      configurable: true,
+    })
+    await crochets?.ouverture?.(0)
+
+    const lacle = etudiant("lacle", "LaClé")
+
+    // Seule la proposition fausse : 0 point.
+    await repondre(contexte.partie, lacle, [1])
+
+    expect(
+      await lignes(
+        "SELECT points_reponse, points_classement, taux_reussite FROM reponse",
+      ),
+    ).toEqual([
+      { points_reponse: 0, points_classement: -150, taux_reussite: 0 },
+    ])
+    expect(contexte.selectAnswer).toHaveBeenLastCalledWith(lacle, [1], {
+      points: -150,
+      tempsReponseMs: expect.any(Number) as number,
+    })
+  })
+
+  it("enregistre une note sans rapidité et des points de classement avec", async () => {
+    const lacle = etudiant("lacle", "LaClé")
+
+    await ouvrirQuestion()
+    await repondre(contexte.partie, lacle, [0, 2])
+
+    const [ligne] = await lignes(
+      "SELECT points_reponse, points_classement, temps_restant_ms FROM reponse",
+    )
+    const restant = ligne.temps_restant_ms as number
+
+    expect(ligne.points_reponse).toBe(1000)
+    expect(ligne.points_classement).toBe(
+      Math.round(1000 * (1 + Math.min(restant / 30_000, 1))),
+    )
   })
 })

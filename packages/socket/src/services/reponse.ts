@@ -5,7 +5,7 @@ import { EVENTS } from "@razzia/common/constants"
 import { getDb } from "@razzia/socket/db"
 import { participation, reponse } from "@razzia/socket/db/schema"
 import { identiteEtudiant } from "@razzia/socket/services/participation"
-import { evaluerQcm } from "@razzia/socket/services/score"
+import { evaluerQcm, tempsReponseMs } from "@razzia/socket/services/score"
 import { seanceDeLaPartie } from "@razzia/socket/services/seance"
 
 /**
@@ -163,8 +163,12 @@ const enregistrer = async (
     return
   }
 
-  // Écrite en base : le moteur accuse réception et classe avec les points IQ.
-  game.selectAnswer(socket, indices, note.pointsClassement)
+  // Écrite en base : le moteur accuse réception et classe avec les points IQ,
+  // ceux de la base (SCRUM-32), départagés au temps de réponse.
+  game.selectAnswer(socket, indices, {
+    points: note.pointsClassement,
+    tempsReponseMs: tempsReponseMs(question, tempsRestantMs),
+  })
 }
 
 /**

@@ -49,6 +49,11 @@ export interface Player {
   username: string
   points: number
   streak: number
+  /**
+   * IQ (SCRUM-32) : temps de réponse cumulé sur le quiz (ms), pour départager
+   * les ex æquo. Une question sans réponse compte toute sa durée.
+   */
+  tempsCumuleMs?: number
 }
 
 export interface Answer {
@@ -57,6 +62,8 @@ export interface Answer {
   points: number
   /** IQ : `points` vient de ScoreService (barème et rapidité du dossier), à garder tel quel. */
   pointsFixes?: boolean
+  /** IQ (SCRUM-32) : temps mis à répondre (ms), mesuré par le serveur. */
+  tempsReponseMs?: number
 }
 
 export type QuestionMediaType =
