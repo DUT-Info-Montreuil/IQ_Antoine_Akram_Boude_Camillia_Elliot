@@ -6,6 +6,7 @@ import {
   gameSettingsValidator,
   joinGameValidator,
 } from "@razzia/common/validators/game"
+import { pseudoSeanceValidator } from "@razzia/common/validators/pseudo"
 import { apiFactory } from "@razzia/socket/api/factory"
 import { requireManager, requireSession } from "@razzia/socket/api/middleware"
 import { i18nHook } from "@razzia/socket/api/validation"
@@ -13,7 +14,9 @@ import { mintJoinTicket } from "@razzia/socket/services/auth"
 import { getQuizz } from "@razzia/socket/services/config"
 import Game from "@razzia/socket/services/game"
 import { getIo } from "@razzia/socket/services/io"
+import { inscrire } from "@razzia/socket/services/participation"
 import Registry from "@razzia/socket/services/registry"
+import { seanceDeLaPartie } from "@razzia/socket/services/seance"
 
 const routes = apiFactory
   .createApp()
@@ -109,6 +112,35 @@ const routes = apiFactory
 
       if (game.locked) {
         return c.json({ error: "errors:game.locked" }, StatusCodes.FORBIDDEN)
+      }
+
+      // IQ (CU 2.2) : l'écran Razzia rejoint une partie de séance par
+      // l'inscription à la séance (pseudo unique, participation, ticket de séance).
+      const enCours = seanceDeLaPartie(game.gameId)
+
+      if (enCours) {
+        const pseudo = game.settings.generatedUsernames
+          ? undefined
+          : pseudoSeanceValidator.safeParse(username ?? "")
+
+        if (pseudo && !pseudo.success) {
+          return c.json(
+            { error: pseudo.error.issues[0].message },
+            StatusCodes.BAD_REQUEST,
+          )
+        }
+
+        const { participation, ticket } = await inscrire(
+          enCours.idSeance,
+          { clientId: sub, role: c.get("claims").role },
+          pseudo?.data,
+        )
+
+        return c.json({
+          gameId: game.gameId,
+          ticket,
+          username: participation.pseudo,
+        })
       }
 
       if (!game.settings.generatedUsernames && !username) {

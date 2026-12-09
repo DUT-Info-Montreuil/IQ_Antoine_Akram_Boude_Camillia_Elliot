@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm"
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm"
 import type { QuizzValidated } from "@razzia/common/validators/quizz"
 import type { QuestionNotee } from "@razzia/socket/services/score"
 import {
@@ -12,6 +12,7 @@ import {
 import { getDb } from "@razzia/socket/db"
 import {
   lancement,
+  participation,
   proposition,
   question,
   seance,
@@ -38,7 +39,7 @@ import { SECOND_MS } from "@razzia/socket/utils/sleep"
  * périmètre de SCRUM-64 : ouvrir une séance, y ouvrir un quiz, la terminer.
  */
 
-interface SeanceEnCours {
+export interface SeanceEnCours {
   idSeance: number
   idCours: number
   idAnimateur: number
@@ -47,9 +48,8 @@ interface SeanceEnCours {
   codeAcces: string
   gameId: string | null
   /**
-   * Participants de la séance, inscrits d'office à chaque quiz ouvert.
-   * shortcut: gardés en mémoire (clientId → pseudo) faute de compte étudiant ;
-   * à enregistrer dans `participation` avec le LDAP et le CU 2.2.
+   * Participants connectés à la séance (clientId → pseudo), inscrits d'office
+   * à chaque quiz ouvert. Leur participation est en base depuis le CU 2.2.
    */
   participants: Map<string, string>
   /** SCRUM-28 : QCM du quiz ouvert, dans l'ordre du moteur, avec leur barème. */
@@ -60,7 +60,7 @@ interface SeanceEnCours {
     indice: number
     dateCloturePrevue: Date
   } | null
-  /** ClientId Razzia → participation en base, créée à la première réponse. */
+  /** ClientId Razzia → participation en base (CU 2.2, ou première réponse). */
   participations: Map<string, number>
   /**
    * SCRUM-31 : réponses reçues avant la clôture et pas encore écrites en base.
@@ -69,6 +69,13 @@ interface SeanceEnCours {
   reponsesEnCours: Set<Promise<void>>
   /** SCRUM-31 : lancement dont la clôture attend encore ces réponses. */
   lancementEnCloture: number | null
+  /**
+   * CU 2.2 : étudiants partis d'un quiz ou exclus (clientId). Ils ne sont plus
+   * inscrits d'office aux quiz suivants, jusqu'à leur retour avec le code.
+   */
+  partis: Set<string>
+  /** CU 2.2 : les inscriptions passent une par une (unicité du pseudo). */
+  verrou: Promise<unknown>
 }
 
 /** Registre des séances ouvertes (Tableau 6). Perdu au redémarrage : reconstruction hors SCRUM-64. */
@@ -147,6 +154,8 @@ export const ouvrirSeance = async (
     participations: new Map(),
     reponsesEnCours: new Set(),
     lancementEnCloture: null,
+    partis: new Set(),
+    verrou: Promise.resolve(),
   })
 
   return {
@@ -155,6 +164,27 @@ export const ouvrirSeance = async (
     // Accueil Razzia avec le code prérempli (le dossier prévoit /s/{code}, écran S0 à venir).
     urlAcces: `/?pin=${codeAcces}`,
   }
+}
+
+/** Séance ouverte et vivante dans ce serveur (undefined si terminée, inconnue ou perdue au redémarrage). */
+export const seanceOuverte = (idSeance: number) => seancesOuvertes.get(idSeance)
+
+/** Salle Socket.IO des étudiants d'une séance, quiz ouvert ou non (CU 2.2). */
+export const salleSeance = (idSeance: number) => `seance:${idSeance}`
+
+/**
+ * CU 2.2 : exécute `action` après les inscriptions déjà en cours dans la
+ * séance. Un seul serveur Node.js sert la séance (dossier, § charge).
+ */
+export const sousVerrou = <T>(
+  enCours: SeanceEnCours,
+  action: () => Promise<T>,
+): Promise<T> => {
+  const resultat = enCours.verrou.then(action)
+
+  enCours.verrou = resultat.catch(() => undefined)
+
+  return resultat
 }
 
 const lireSeance = async (idSeance: number) => {
@@ -184,6 +214,15 @@ const fermerPartie = (gameId: string | null, reset: boolean) => {
   Registry.getInstance().removeGame(gameId)
 }
 
+const compterParticipations = async (idSeance: number) => {
+  const [ligne] = await getDb()
+    .select({ nb: count() })
+    .from(participation)
+    .where(eq(participation.idSeance, idSeance))
+
+  return ligne.nb
+}
+
 /** SeanceService.terminer : statut TERMINEE, code libéré, étudiants renvoyés à l'accueil. */
 export const terminerSeance = async (
   idSeance: number,
@@ -207,7 +246,15 @@ export const terminerSeance = async (
     .set({ statut: "TERMINEE", dateFin })
     .where(and(eq(seance.idSeance, idSeance), eq(seance.statut, "OUVERTE")))
 
-  fermerPartie(enCours?.gameId ?? null, true)
+  // Une seule émission vers la salle de la séance (étudiants en attente du
+  // prochain quiz) et celle du quiz : Socket.IO ne prévient chacun qu'une fois.
+  const salles = [
+    salleSeance(idSeance),
+    ...(enCours?.gameId ? [enCours.gameId] : []),
+  ]
+
+  getIo().to(salles).emit(EVENTS.GAME.RESET, "errors:seance.terminee")
+  fermerPartie(enCours?.gameId ?? null, false)
   seancesOuvertes.delete(idSeance)
   // Une question interrompue par la fin de séance ne doit pas rester ouverte en base.
   await getDb()
@@ -222,7 +269,7 @@ export const terminerSeance = async (
     statut: "TERMINEE" as const,
     dateDebut: ligne.dateDebut.toISOString(),
     dateFin: dateFin.toISOString(),
-    nbParticipants: enCours?.participants.size ?? 0,
+    nbParticipants: await compterParticipations(idSeance),
   }
 }
 
@@ -445,9 +492,12 @@ export const ouvrirQuiz = async (
     throw unprocessable("errors:quiz.aucuneQuestionJouable")
   }
 
-  // Les joueurs du quiz précédent deviennent participants de la séance.
+  // Les joueurs du quiz précédent deviennent participants de la séance,
+  // sauf ceux qui l'ont quitté ou en ont été exclus (CU 2.2).
   for (const joueur of partie?.players ?? []) {
-    enCours.participants.set(joueur.clientId, joueur.username)
+    if (!enCours.partis.has(joueur.clientId)) {
+      enCours.participants.set(joueur.clientId, joueur.username)
+    }
   }
 
   // Un seul quiz ouvert par séance : le code passe à la nouvelle partie.
@@ -472,7 +522,8 @@ export const ouvrirQuiz = async (
     const pseudo = enCours.participants.get(socket.data.clientId)
 
     if (pseudo !== undefined && socket.data.role === SESSION_ROLES.PLAYER) {
-      nouvelle.join(socket, pseudo)
+      // CU 2.2 : le pseudo de la séance, même si le quiz génère des pseudos.
+      nouvelle.inscrireParticipant(socket, pseudo)
     }
   }
 

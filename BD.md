@@ -73,7 +73,7 @@ Aucune migration : les tables du MLD suffisent.
 | `POST /api/seances` | `seance` OUVERTE (version courante, code à 6 chiffres) |
 | Question ouverte dans une partie de séance | `lancement` OUVERTE, `date_cloture_prevue` = ouverture + durée |
 | Échéance, clôture anticipée ou fin de séance | `lancement` CLOSE, `date_cloture` |
-| Première réponse d'un étudiant dans la séance | `utilisateur` ETUDIANT provisoire (`login = razzia:<clientId>`) et `participation` (pseudo) |
+| Inscription d'un étudiant à la séance (CU 2.2) | `utilisateur` ETUDIANT provisoire (`login = razzia:<clientId>`) et `participation` (pseudo, date d'arrivée) |
 | Chaque réponse acceptée, **avant l'accusé de réception** | `reponse` : `contenu`, `date_reponse` (horloge du serveur), `temps_restant_ms`, `taux_reussite`, `points_reponse`, `points_classement`, `mode_correction = AUTO` |
 | `POST /api/seances/{id}/fin` | `seance` TERMINEE, `date_fin` |
 

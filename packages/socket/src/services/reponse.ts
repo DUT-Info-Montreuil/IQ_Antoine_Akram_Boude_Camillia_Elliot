@@ -3,7 +3,8 @@ import type { Socket } from "@razzia/common/types/game/socket"
 import type Game from "@razzia/socket/services/game"
 import { EVENTS } from "@razzia/common/constants"
 import { getDb } from "@razzia/socket/db"
-import { participation, reponse, utilisateur } from "@razzia/socket/db/schema"
+import { participation, reponse } from "@razzia/socket/db/schema"
+import { identiteEtudiant } from "@razzia/socket/services/participation"
 import { evaluerQcm } from "@razzia/socket/services/score"
 import { seanceDeLaPartie } from "@razzia/socket/services/seance"
 
@@ -36,26 +37,9 @@ const estViolationUnicite = (error: unknown, contrainte: string) => {
 }
 
 /**
- * Étudiant provisoire, un par session Razzia.
- * shortcut: sans LDAP, la participation pointe vers ce compte « razzia:<clientId> » ;
- * remplacer par l'étudiant authentifié avec le CU 1.1 et le CU 2.2.
+ * Participation de l'étudiant à la séance : connue depuis son arrivée (CU 2.2),
+ * sinon créée à sa première réponse (joueur arrivé hors du parcours IQ).
  */
-const etudiantProvisoire = async (clientId: string, pseudo: string) => {
-  const [ligne] = await getDb()
-    .insert(utilisateur)
-    .values({
-      login: `razzia:${clientId}`,
-      nom: pseudo,
-      prenom: "Étudiant",
-      role: "ETUDIANT",
-    })
-    .onConflictDoUpdate({ target: utilisateur.login, set: { nom: pseudo } })
-    .returning({ idUtilisateur: utilisateur.idUtilisateur })
-
-  return ligne.idUtilisateur
-}
-
-/** Participation de l'étudiant à la séance, créée à sa première réponse. */
 const idParticipation = async (
   seance: Seance,
   { clientId, pseudo }: { clientId: string; pseudo: string },
@@ -67,7 +51,7 @@ const idParticipation = async (
   }
 
   const db = getDb()
-  const idEtudiant = await etudiantProvisoire(clientId, pseudo)
+  const idEtudiant = await identiteEtudiant(clientId, pseudo)
   const inscrire = (pseudoRetenu: string) =>
     db
       .insert(participation)

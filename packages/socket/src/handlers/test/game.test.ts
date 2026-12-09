@@ -18,7 +18,11 @@ import type {
 } from "@razzia/common/types/game/socket"
 import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
 import { app, createSocketServer } from "@razzia/socket/app"
-import { mintJoinTicket, mintToken } from "@razzia/socket/services/auth"
+import {
+  mintJoinTicket,
+  mintSeanceTicket,
+  mintToken,
+} from "@razzia/socket/services/auth"
 import Game from "@razzia/socket/services/game"
 import Registry from "@razzia/socket/services/registry"
 import { createQuestion, createQuizz } from "@razzia/socket/test/fixtures"
@@ -519,6 +523,33 @@ describe("closing a question (IQ, SCRUM-31)", () => {
     client.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: "" })
 
     expect(await refused).toBe("errors:invalidRequest")
+  })
+})
+
+describe("player:login with a session ticket (IQ, CU 2.2)", () => {
+  it("routes a session ticket to the session, not to a Razzia game", async () => {
+    const player = await connectAs("alice")
+    const reset = waitFor(player, EVENTS.GAME.RESET)
+    const { ticket } = await mintSeanceTicket({
+      sub: "alice",
+      idSeance: 404,
+      idParticipation: 1,
+      pseudo: "Alice",
+    })
+
+    player.emit(EVENTS.PLAYER.LOGIN, { ticket })
+
+    // No session 404 is open on this server.
+    expect(await reset).toBe("errors:seance.terminee")
+  })
+
+  it("still rejects a forged ticket", async () => {
+    const player = await connectAs("alice")
+    const reset = waitFor(player, EVENTS.GAME.RESET)
+
+    player.emit(EVENTS.PLAYER.LOGIN, { ticket: "not.a.ticket" })
+
+    expect(await reset).toBe("errors:auth.joinTicketInvalid")
   })
 })
 
