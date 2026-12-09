@@ -1,7 +1,9 @@
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm"
 import type { QuizzValidated } from "@razzia/common/validators/quizz"
-import type { RepartitionReponses } from "@razzia/socket/services/game/round-manager"
-import type { QuestionNotee } from "@razzia/socket/services/score"
+import type {
+  RepartitionReponses,
+  ScoreEnBase,
+} from "@razzia/socket/services/game/round-manager"
 import {
   EVENTS,
   MEDIA_TYPES,
@@ -38,6 +40,10 @@ import Game from "@razzia/socket/services/game"
 import { getIo } from "@razzia/socket/services/io"
 import { obtenirQuiz } from "@razzia/socket/services/quiz"
 import Registry from "@razzia/socket/services/registry"
+import {
+  type QuestionNotee,
+  tempsReponseMs,
+} from "@razzia/socket/services/score"
 import { attendreAuPlus } from "@razzia/socket/utils/attente"
 import { createInviteCode } from "@razzia/socket/utils/game"
 import { SECOND_MS } from "@razzia/socket/utils/sleep"
@@ -79,6 +85,8 @@ export interface SeanceEnCours {
   lancementEnCloture: number | null
   /** SCRUM-33 : dernière question close, dont on montre les statistiques. */
   dernierLancementClos: { idLancement: number; indice: number } | null
+  /** SCRUM-36 : lancements du quiz en cours, dans l'ordre (scores en base). */
+  lancementsPartie: Array<{ idLancement: number; indice: number }>
   /**
    * CU 2.2 : étudiants partis d'un quiz ou exclus (clientId). Ils ne sont plus
    * inscrits d'office aux quiz suivants, jusqu'à leur retour avec le code.
@@ -165,6 +173,7 @@ export const ouvrirSeance = async (
     reponsesEnCours: new Set(),
     lancementEnCloture: null,
     dernierLancementClos: null,
+    lancementsPartie: [],
     partis: new Set(),
     verrou: Promise.resolve(),
   })
@@ -499,6 +508,7 @@ const crochetsLancement = (enCours: SeanceEnCours, gameId: string) => {
         indice,
         dateCloturePrevue,
       }
+      enCours.lancementsPartie.push({ idLancement: cree.idLancement, indice })
     },
     cloture: async () => {
       // Partie d'un quiz remplacé ou d'une séance terminée : l'état de la
@@ -522,7 +532,77 @@ const crochetsLancement = (enCours: SeanceEnCours, gameId: string) => {
 
       return repartitionEnBase(clos.idLancement, q)
     },
+    /** SCRUM-36 : points et temps de chaque participant, relus en base. */
+    scores: (indice: number) => {
+      const clos = enCours.dernierLancementClos
+
+      if (!partieCourante() || clos?.indice !== indice) {
+        return Promise.reject(
+          new Error(`Scores de la question ${indice} indisponibles`),
+        )
+      }
+
+      return scoresEnBase(enCours)
+    },
   }
+}
+
+/**
+ * SCRUM-36 : pour chaque participant (clientId), les points de classement de
+ * la dernière question close, le total et le temps cumulé du quiz, recalculés
+ * depuis la table reponse. Mêmes règles que le moteur (SCRUM-32) : total jamais
+ * sous 0 au fil des questions, une question sans réponse compte toute sa durée.
+ */
+const scoresEnBase = async (
+  enCours: SeanceEnCours,
+): Promise<Map<string, ScoreEnBase>> => {
+  const lancements = enCours.lancementsPartie.flatMap(
+    ({ idLancement, indice }) => {
+      const q = enCours.questions.at(indice)
+
+      return q ? [{ idLancement, q }] : []
+    },
+  )
+  const lignes =
+    lancements.length === 0
+      ? []
+      : await getDb()
+          .select({
+            idLancement: reponse.idLancement,
+            idParticipation: reponse.idParticipation,
+            pointsClassement: reponse.pointsClassement,
+            tempsRestantMs: reponse.tempsRestantMs,
+          })
+          .from(reponse)
+          .where(
+            inArray(
+              reponse.idLancement,
+              lancements.map((l) => l.idLancement),
+            ),
+          )
+  const parCle = new Map(
+    lignes.map((l) => [`${l.idParticipation}:${l.idLancement}`, l]),
+  )
+  const scores = new Map<string, ScoreEnBase>()
+
+  for (const [clientId, idParticipation] of enCours.participations) {
+    const score = { pointsQuestion: 0, total: 0, tempsCumuleMs: 0 }
+
+    for (const { idLancement, q } of lancements) {
+      const ligne = parCle.get(`${idParticipation}:${idLancement}`)
+      const points = Math.round(ligne?.pointsClassement ?? 0)
+
+      score.pointsQuestion = points
+      score.total = Math.max(0, score.total + points)
+      score.tempsCumuleMs += ligne
+        ? tempsReponseMs(q, ligne.tempsRestantMs)
+        : q.dureeMs
+    }
+
+    scores.set(clientId, score)
+  }
+
+  return scores
 }
 
 /**
@@ -638,6 +718,7 @@ export const ouvrirQuiz = async (
   enCours.questions = await chargerBareme(idQuiz)
   enCours.lancement = null
   enCours.dernierLancementClos = null
+  enCours.lancementsPartie = []
   nouvelle.setCrochets(crochetsLancement(enCours, nouvelle.gameId))
   nouvelle.definirAffichage(quiz.modeAffichage)
   registry.addGame(nouvelle)

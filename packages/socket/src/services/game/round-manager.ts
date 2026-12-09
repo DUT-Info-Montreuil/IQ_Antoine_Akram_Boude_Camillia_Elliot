@@ -33,6 +33,7 @@ import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
   calculerRangs,
+  comparerJoueurs,
   countAnswers,
   scoreQuestion,
   type ScoredPlayer,
@@ -83,6 +84,18 @@ export interface CrochetsQuestion {
   cloture?: (_indice: number) => Promise<void>
   /** SCRUM-33 : répartition des réponses enregistrées en base, après la clôture. */
   statistiques?: (_indice: number) => Promise<RepartitionReponses>
+  /** SCRUM-36 : scores des participants recalculés en base (clé : clientId). */
+  scores?: (_indice: number) => Promise<Map<string, ScoreEnBase>>
+}
+
+/** IQ (SCRUM-36) : score d'un participant d'après ses réponses en base. */
+export interface ScoreEnBase {
+  /** Points de classement de la question qui vient de se clore. */
+  pointsQuestion: number
+  /** Total du quiz, jamais sous 0. */
+  total: number
+  /** Temps de réponse cumulé, pour départager les ex æquo. */
+  tempsCumuleMs: number
 }
 
 /** IQ (SCRUM-33) : réponses d'une question close, comptées en base. */
@@ -132,6 +145,8 @@ export class RoundManager {
   private affichage: ModeAffichage | null = null
   // IQ (SCRUM-33) : répartition lue en base à la clôture de la question.
   private repartitionBase: RepartitionReponses | null = null
+  // IQ (SCRUM-36) : scores relus en base à la clôture de la question.
+  private scoresBase: Map<string, ScoreEnBase> | null = null
 
   constructor(opts: RoundManagerOptions) {
     this.opts = opts
@@ -290,6 +305,48 @@ export class RoundManager {
 
       return null
     }
+  }
+
+  /** IQ (SCRUM-36) : scores en base ; null (valeurs du moteur) en cas d'échec. */
+  private async lireScores(): Promise<Map<string, ScoreEnBase> | null> {
+    if (!this.crochets.scores || this.isSurvey()) {
+      return null
+    }
+
+    try {
+      return await this.crochets.scores(this.currentQuestion)
+    } catch (error) {
+      console.error("Scores de question IQ :", error)
+
+      return null
+    }
+  }
+
+  /**
+   * IQ (SCRUM-36) : les points, le total et le temps cumulé de la base
+   * remplacent ceux du moteur, puis le classement est retrié : l'étudiant et
+   * l'enseignant voient le même rang. Un joueur sans participation garde les
+   * valeurs du moteur (il n'a rien répondu).
+   */
+  private appliquerScoresBase(joueurs: ScoredPlayer[]): ScoredPlayer[] {
+    const scores = this.scoresBase
+
+    if (!scores) {
+      return joueurs
+    }
+
+    joueurs.forEach((joueur) => {
+      const score = scores.get(joueur.clientId)
+
+      if (score) {
+        joueur.points = score.total
+        joueur.lastPoints = score.pointsQuestion
+        joueur.lastCorrect = score.pointsQuestion > 0
+        joueur.tempsCumuleMs = score.tempsCumuleMs
+      }
+    })
+
+    return [...joueurs].sort(comparerJoueurs)
   }
 
   private repartitionMoteur(): RepartitionReponses {
@@ -628,6 +685,8 @@ export class RoundManager {
     // Le crochet attend les réponses reçues à temps mais encore en cours d'écriture.
     await this.appelerCrochet(this.crochets.cloture)
 
+    // SCRUM-36 : idem pour les scores de chaque étudiant.
+    this.scoresBase = await this.lireScores()
     // SCRUM-33 : chiffres lus une fois toutes les réponses écrites en base.
     this.repartitionBase =
       this.affichage === MODES_AFFICHAGE.STATISTIQUES
@@ -691,11 +750,11 @@ export class RoundManager {
       return this.leaderboard.map((p) => ({ ...p }))
     })()
 
-    const sortedPlayers = scoreQuestion(
-      this.question,
-      currentPlayers,
-      this.playersAnswers,
+    const sortedPlayers = this.appliquerScoresBase(
+      scoreQuestion(this.question, currentPlayers, this.playersAnswers),
     )
+
+    this.scoresBase = null
 
     this.opts.players.replace(sortedPlayers)
 
