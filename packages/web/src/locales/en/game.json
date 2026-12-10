@@ -96,7 +96,14 @@
     "valider": "Submit my answer",
     "uneSeuleReponse": "Only one answer, which cannot be changed once submitted.",
     "quizCommence": "The quiz is starting",
-    "preparezVous": "Get ready"
+    "preparezVous": "Get ready",
+    "reconnexion": "Reconnecting…",
+    "horsLigneAide": "Offline: the screen will resume as soon as the network is back.",
+    "reprise": "Resuming the session…",
+    "retourSeance": "Back to the session",
+    "reponseEnvoyee": "Answer submitted!",
+    "reponseEnvoyeeAide": "It can no longer be changed. The result comes when the question ends.",
+    "reponseDejaEnregistree": "Your answer is already saved."
   },
   "attenteSuite": "The next step is coming, stay connected"
 }

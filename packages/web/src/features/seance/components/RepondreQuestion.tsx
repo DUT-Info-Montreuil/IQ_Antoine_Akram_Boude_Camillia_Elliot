@@ -13,6 +13,7 @@ import {
   useSocket,
 } from "@razzia/web/features/game/contexts/socket-context"
 import { usePlayerStore } from "@razzia/web/features/game/stores/player"
+import { useEtatConnexion } from "@razzia/web/features/seance/hooks/useEtatConnexion"
 import {
   useNumeroQuestion,
   useTempsRestant,
@@ -31,6 +32,8 @@ const REFUS_DEFINITIFS = new Set([
   "errors:reponse.dejaEnregistree",
 ])
 
+const DEJA_ENREGISTREE = "errors:reponse.dejaEnregistree"
+
 interface Props {
   phase: Phase
   question: string
@@ -38,6 +41,11 @@ interface Props {
   media?: Media
   /** Délai de lecture (lecture) ou durée de la question (réponse), en secondes. */
   duree: number
+  /**
+   * Réponse déjà enregistrée par le serveur (SCRUM-26), quand il la renverra
+   * à la reprise : propositions cochées et boutons bloqués.
+   */
+  reponseEnvoyee?: number[]
 }
 
 /** S3 « Répondre » sur le téléphone de l'étudiant (CU 2.3, SCRUM-27). */
@@ -47,27 +55,40 @@ const RepondreQuestion = ({
   propositions,
   media,
   duree,
+  reponseEnvoyee,
 }: Props) => {
-  const { socket } = useSocket()
+  const { socket, isConnected } = useSocket()
+  const etat = useEtatConnexion()
   const { gameId } = usePlayerStore()
   const { t } = useTranslation()
   const restant = useTempsRestant(phase, duree)
   const numero = useNumeroQuestion()
-  const [selection, setSelection] = useState<number[]>([])
+  const [selection, setSelection] = useState<number[]>(reponseEnvoyee ?? [])
   // La réponse est écrite en base avant l'accusé WAIT : on bloque dès l'envoi.
-  const [envoyee, setEnvoyee] = useState(false)
+  const [envoyee, setEnvoyee] = useState(Boolean(reponseEnvoyee))
+  // Refus définitif, affiché sous les boutons bloqués (pas seulement en toast).
+  const [refus, setRefus] = useState<string | null>(
+    reponseEnvoyee ? DEJA_ENREGISTREE : null,
+  )
+  // SCRUM-26 : socket.io garderait l'envoi pour la nouvelle connexion, où le
+  // joueur n'est pas encore repris (refus nonInscrit). On bloque tout de suite.
+  const coupe = !isConnected || etat !== "connecte"
 
   // GameWrapper, qui affiche ces refus chez Razzia, n'est pas affiché ici.
   useEvent(EVENTS.GAME.ERROR_MESSAGE, (cle) => {
     toast.error(t(cle))
 
-    if (!REFUS_DEFINITIFS.has(cle)) {
-      setEnvoyee(false)
+    if (REFUS_DEFINITIFS.has(cle)) {
+      setRefus(cle)
+
+      return
     }
+
+    setEnvoyee(false)
   })
 
   const valider = () => {
-    if (!gameId || envoyee || selection.length === 0) {
+    if (!gameId || envoyee || coupe || selection.length === 0) {
       return
     }
 
@@ -129,7 +150,7 @@ const RepondreQuestion = ({
                   <button
                     type="button"
                     aria-pressed={cochee}
-                    disabled={envoyee}
+                    disabled={envoyee || coupe}
                     onClick={() => setSelection((s) => basculer(s, indice))}
                     className={clsx(
                       "flex w-full items-center gap-4 rounded-2xl border-[3px] bg-white p-3 text-left font-bold transition-transform active:translate-y-px disabled:opacity-60",
@@ -160,14 +181,27 @@ const RepondreQuestion = ({
           <button
             type="button"
             onClick={valider}
-            disabled={phase !== "reponse" || envoyee || selection.length === 0}
+            disabled={
+              phase !== "reponse" || envoyee || coupe || selection.length === 0
+            }
             className={`${bouton.principal} w-full text-lg`}
           >
-            {t("game:seance.valider")}
+            {t(coupe ? "game:seance.reconnexion" : "game:seance.valider")}
           </button>
-          <p className="mt-3 text-center text-sm text-iq-gris">
-            {t("game:seance.uneSeuleReponse")}
-          </p>
+          {refus ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-xl bg-iq-citron/60 px-4 py-2 text-center text-sm font-bold text-iq-foret"
+            >
+              {refus === DEJA_ENREGISTREE
+                ? t("game:seance.reponseDejaEnregistree")
+                : t(refus)}
+            </p>
+          ) : (
+            <p className="mt-3 text-center text-sm text-iq-gris">
+              {t("game:seance.uneSeuleReponse")}
+            </p>
+          )}
         </div>
       </div>
     </div>

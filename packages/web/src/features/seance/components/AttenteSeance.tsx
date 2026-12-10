@@ -1,19 +1,31 @@
 import "@fontsource-variable/montserrat/wght.css"
 import clsx from "clsx"
 import { Trans, useTranslation } from "react-i18next"
+import type { EtatConnexion } from "@razzia/web/features/seance/reprise"
 import plume from "@razzia/web/assets/iq/plume.png"
 
 interface Props {
   pseudo: string
   titreCours: string
-  connecte: boolean
+  /** Pastille à trois états (SCRUM-26). */
+  etat: EtatConnexion
+}
+
+const PASTILLE: Record<EtatConnexion, { couleur: string; cle: string }> = {
+  connecte: { couleur: "bg-iq-citron", cle: "game:seance.connecte" },
+  reconnexion: {
+    couleur: "bg-iq-or motion-safe:animate-pulse",
+    cle: "game:seance.reconnexion",
+  },
+  horsLigne: { couleur: "bg-iq-saumon", cle: "game:seance.deconnecte" },
 }
 
 const POINTS = ["", "[animation-delay:200ms]", "[animation-delay:400ms]"]
 
 /** S2 : l'étudiant attend que l'enseignant ouvre ou lance le quiz (CU 2.2). */
-const AttenteSeance = ({ pseudo, titreCours, connecte }: Props) => {
+const AttenteSeance = ({ pseudo, titreCours, etat }: Props) => {
   const { t } = useTranslation()
+  const pastille = PASTILLE[etat]
 
   return (
     <div className="fixed inset-0 z-10 overflow-y-auto bg-iq-foret font-iq text-iq-creme antialiased">
@@ -28,12 +40,9 @@ const AttenteSeance = ({ pseudo, titreCours, connecte }: Props) => {
           >
             <span
               aria-hidden
-              className={clsx(
-                "size-2.5 rounded-full",
-                connecte ? "bg-iq-citron" : "bg-iq-saumon",
-              )}
+              className={clsx("size-2.5 rounded-full", pastille.couleur)}
             />
-            {t(connecte ? "game:seance.connecte" : "game:seance.deconnecte")}
+            {t(pastille.cle)}
           </span>
         </div>
 

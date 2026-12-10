@@ -19,6 +19,7 @@ import {
 } from "@razzia/web/features/game/utils/constants"
 import { createStatus } from "@razzia/web/features/game/utils/createStatus"
 import AnnonceQuestion from "@razzia/web/features/seance/components/AnnonceQuestion"
+import BandeauConnexion from "@razzia/web/features/seance/components/BandeauConnexion"
 import ClassementQuiz from "@razzia/web/features/seance/components/ClassementQuiz"
 import QuestionEnCours from "@razzia/web/features/seance/components/QuestionEnCours"
 import ResultatQuestion from "@razzia/web/features/seance/components/ResultatQuestion"
@@ -83,13 +84,6 @@ const ManagerGamePage = () => {
     updateManager({ locked })
   })
 
-  useEvent(EVENTS.GAME.RESET, (message) => {
-    navigate({ to: "/manager/config" })
-    resetManager()
-    setQuestionStates(null)
-    toast.error(t(message))
-  })
-
   // IQ : un quiz ouvert depuis une présentation y revient, dans la même
   // séance (même code d'accès pour le quiz suivant).
   const retourCours = () => {
@@ -108,6 +102,40 @@ const ManagerGamePage = () => {
 
     navigate({ to: "/manager/cours" })
   }
+
+  useEvent(EVENTS.GAME.RESET, (message) => {
+    // IQ (SCRUM-26) : en séance, retour à la présentation (même séance, même
+    // étape) plutôt qu'à la configuration Razzia.
+    // Séance terminée (autre onglet…) : comme « Terminer la séance », retour à
+    // la fiche du cours. La présentation sans séance en rouvrirait une.
+    if (contexte.seance && message === "errors:seance.terminee") {
+      resetManager()
+      setQuestionStates(null)
+      navigate(
+        contexte.cours
+          ? {
+              to: "/manager/cours/$coursId",
+              params: { coursId: String(contexte.cours) },
+            }
+          : { to: "/manager/cours" },
+      )
+      toast.error(t(message))
+
+      return
+    }
+
+    if (contexte.seance) {
+      retourCours()
+      toast.error(t(message))
+
+      return
+    }
+
+    navigate({ to: "/manager/config" })
+    resetManager()
+    setQuestionStates(null)
+    toast.error(t(message))
+  })
 
   // IQ (SCRUM-37) : « Reprendre le cours » termine la partie côté serveur,
   // puis l'enseignant revient à la présentation, dans la même séance.
@@ -176,19 +204,27 @@ const ManagerGamePage = () => {
       ? GAME_STATE_COMPONENTS_MANAGER[status.name]
       : null
 
+  // IQ (SCRUM-26) : bandeau « reconnexion en cours » au projecteur, en séance.
+  const avecBandeau = (ecran: React.ReactNode) => (
+    <>
+      {ecran}
+      {contexte.seance && <BandeauConnexion projecteur />}
+    </>
+  )
+
   if (!status) {
-    return null
+    return contexte.seance ? avecBandeau(null) : null
   }
 
   // IQ : salle d'attente habillée selon la maquette E5 (CU 2.1).
   if (status.name === STATUS.SHOW_ROOM && gameId) {
-    return (
+    return avecBandeau(
       <SalleAttente
         inviteCode={status.data.inviteCode ?? ""}
         contexte={contexte}
         onLancer={handleSkip}
         onTerminer={retourCours}
-      />
+      />,
     )
   }
 
@@ -202,23 +238,27 @@ const ManagerGamePage = () => {
   }
 
   if (contexte.seance && status.name === STATUS.SHOW_START) {
-    return (
-      <AnnonceQuestion key="debut" titreQuiz={status.data.subject} projecteur />
+    return avecBandeau(
+      <AnnonceQuestion
+        key="debut"
+        titreQuiz={status.data.subject}
+        projecteur
+      />,
     )
   }
 
   if (contexte.seance && status.name === STATUS.SHOW_PREPARED) {
-    return (
+    return avecBandeau(
       <AnnonceQuestion
         key={status.data.questionNumber}
         numero={status.data.questionNumber}
         projecteur
-      />
+      />,
     )
   }
 
   if (contexte.seance && status.name === STATUS.SHOW_QUESTION) {
-    return (
+    return avecBandeau(
       <QuestionEnCours
         key="lecture"
         phase="lecture"
@@ -228,12 +268,12 @@ const ManagerGamePage = () => {
         duree={status.data.cooldown}
         totalJoueurs={joueurs.length}
         {...projection}
-      />
+      />,
     )
   }
 
   if (contexte.seance && status.name === STATUS.SELECT_ANSWER) {
-    return (
+    return avecBandeau(
       <QuestionEnCours
         key="reponse"
         phase="reponse"
@@ -243,14 +283,14 @@ const ManagerGamePage = () => {
         duree={status.data.time}
         totalJoueurs={status.data.totalPlayer}
         {...projection}
-      />
+      />,
     )
   }
 
   // IQ (SCRUM-33) : résultat de la question (E5b). Le moteur envoie SHOW_STATS
   // en mode STATISTIQUES, SHOW_RESPONSES en mode CLASSEMENT, rien en mode AUCUN.
   if (contexte.seance && status.name === STATUS.SHOW_STATS) {
-    return (
+    return avecBandeau(
       <ResultatQuestion
         question={status.data.question}
         propositions={status.data.answers}
@@ -258,12 +298,12 @@ const ManagerGamePage = () => {
         statistiques={status.data}
         classementEnSuite={false}
         onSuivante={avancer}
-      />
+      />,
     )
   }
 
   if (contexte.seance && status.name === STATUS.SHOW_RESPONSES) {
-    return (
+    return avecBandeau(
       <ResultatQuestion
         question={status.data.question}
         propositions={status.data.answers}
@@ -271,7 +311,7 @@ const ManagerGamePage = () => {
         statistiques={null}
         classementEnSuite
         onSuivante={avancer}
-      />
+      />,
     )
   }
 
@@ -279,7 +319,11 @@ const ManagerGamePage = () => {
     return <ClassementQuiz data={status.data} onReprendre={terminerQuiz} />
   }
 
-  return (
+  if (contexte.seance && status.name === STATUS.FINISHED) {
+    return <ClassementQuiz data={status.data} onReprendre={terminerQuiz} />
+  }
+
+  return avecBandeau(
     <GameWrapper
       statusName={status.name}
       onNext={handleSkip}
@@ -287,7 +331,7 @@ const ManagerGamePage = () => {
       manager
     >
       {CurrentComponent && <CurrentComponent data={status.data as never} />}
-    </GameWrapper>
+    </GameWrapper>,
   )
 }
 

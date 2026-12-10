@@ -33,6 +33,7 @@ import {
   ouvrirSeance,
   terminerSeance,
 } from "@razzia/web/features/seance/api"
+import BandeauConnexion from "@razzia/web/features/seance/components/BandeauConnexion"
 import { useFullscreen } from "@razzia/web/hooks/useFullscreen"
 import { ApiError } from "@razzia/web/lib/api"
 
@@ -322,6 +323,8 @@ const PresentationPage = () => {
 
   return (
     <div className="flex h-svh flex-col bg-iq-foret text-iq-creme">
+      {/* IQ (SCRUM-26) : coupure de la socket ou du réseau, en séance. */}
+      {idSeance && <BandeauConnexion projecteur />}
       <main className="relative flex min-h-0 flex-1 items-center justify-center p-6">
         {contenu()}
 
