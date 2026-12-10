@@ -161,6 +161,13 @@ const PlayerGamePage = () => {
     statutDiffere.current = statut
   })
 
+  // IQ (SCRUM-37) : quiz terminé, retour à l'attente S2 jusqu'au quiz suivant.
+  useEvent(EVENTS.GAME.QUIZ_ENDED, () => {
+    updatePlayer({
+      status: createStatus(STATUS.WAIT, { text: "game:waitingForPlayers" }),
+    })
+  })
+
   useEvent(EVENTS.GAME.RESET, (message) => {
     localStorage.removeItem("game_pin")
     localStorage.removeItem("game_id")
