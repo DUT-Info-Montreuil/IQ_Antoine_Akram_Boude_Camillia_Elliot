@@ -56,12 +56,20 @@ export interface CommonStatusDataMap {
   WAIT: { text: string }
   FINISHED: {
     subject: string
-    top: Array<Pick<Player, "username" | "points">>
+    /** IQ (E6) : places 1 à 9 du classement final. */
+    top: FinishedTopEntry[]
     rank?: number
     /** IQ (SCRUM-37) : « afficher le classement » décoché dans E4, top vide. */
     classementMasque?: boolean
   }
   SUMMARY: { subject: string; totalPlayers: number; totalQuestions: number }
+}
+
+/** IQ (E6) : une place du classement final, avec le rang d'avant la dernière question. */
+export type FinishedTopEntry = Pick<Player, "username" | "points"> & {
+  rank: number
+  /** Absent si le joueur ne figurait pas dans le classement précédent. */
+  oldRank?: number
 }
 
 interface ManagerExtraStatus {

@@ -25,6 +25,7 @@ import {
 } from "@razzia/common/constants"
 import { isEstimationOptions } from "@razzia/common/questions/options"
 import {
+  type FinishedTopEntry,
   type Status,
   STATUS,
   type StatusDataMap,
@@ -40,6 +41,9 @@ import {
 } from "@razzia/socket/services/scoring/round"
 import { orderToPoint, timeToPoint } from "@razzia/socket/utils/game"
 import sleep, { SECOND_MS } from "@razzia/socket/utils/sleep"
+
+// IQ (E6) : le classement final affiche le podium puis les places 4 à 9.
+const PLACES_CLASSEMENT_FINAL = 9
 
 type BroadcastFn = <T extends Status>(
   _status: T,
@@ -132,6 +136,9 @@ export class RoundManager {
   private raisonCloture: RaisonCloture = RAISONS_CLOTURE.TEMPS_ECOULE
   private leaderboard: Player[] = []
   private tempOldLeaderboard: Player[] | null = null
+  // IQ (E6) : classement d'avant la dernière question corrigée, pour les
+  // flèches d'évolution du classement final.
+  private classementPrecedent: Player[] = []
   private questionsHistory: QuestionResult[] = []
   private autoAdvanceTimer: NodeJS.Timeout | null = null
   private crochets: CrochetsQuestion = {}
@@ -797,6 +804,7 @@ export class RoundManager {
 
     this.leaderboard = sortedPlayers
     this.tempOldLeaderboard ??= oldLeaderboard
+    this.classementPrecedent = oldLeaderboard
     this.playersAnswers = []
   }
 
@@ -858,12 +866,8 @@ export class RoundManager {
     }
 
     // IQ (SCRUM-37) : classement masqué, aucun nom n'est envoyé ; chaque
-    // étudiant garde son propre rang.
-    const top = this.classementFinal
-      ? this.leaderboard
-          .slice(0, 3)
-          .map(({ username, points }) => ({ username, points }))
-      : []
+    // étudiant garde son propre rang. E6 : places 1 à 9, avec l'ancien rang.
+    const top = this.classementFinal ? this.classementFinalAvecEvolution() : []
     const masque = this.classementFinal ? {} : { classementMasque: true }
 
     this.opts.send(this.opts.getManagerId(), STATUS.FINISHED, {
@@ -880,6 +884,30 @@ export class RoundManager {
         ...masque,
       })
     })
+  }
+
+  private classementFinalAvecEvolution(): FinishedTopEntry[] {
+    const rangs = calculerRangs(this.leaderboard)
+    const rangsPrecedents = calculerRangs(this.classementPrecedent)
+    const ancienRang = new Map(
+      this.classementPrecedent.map((p, index) => [
+        p.id,
+        rangsPrecedents[index],
+      ]),
+    )
+
+    return this.leaderboard
+      .slice(0, PLACES_CLASSEMENT_FINAL)
+      .map(({ id, username, points }, index) => {
+        const oldRank = ancienRang.get(id)
+
+        return {
+          username,
+          points,
+          rank: rangs[index],
+          ...(oldRank === undefined ? {} : { oldRank }),
+        }
+      })
   }
 
   // ── Player actions ───────────────────────────────────────────────────────
