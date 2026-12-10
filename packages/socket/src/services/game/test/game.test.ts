@@ -224,8 +224,8 @@ describe("quiz flow", () => {
     })
     expect(status("bob")?.data).toMatchObject({ rank: 2 })
     expect(status("bob")?.data.top).toEqual([
-      { username: "Alice", points: 1000 },
-      { username: "Bob", points: 0 },
+      { username: "Alice", points: 1000, rank: 1, oldRank: 1 },
+      { username: "Bob", points: 0, rank: 2, oldRank: 2 },
     ])
     expect(getResultsMeta().at(0)).toMatchObject({
       gameMode: QUIZZ_MODES.QUIZ,
@@ -1559,11 +1559,75 @@ describe("final leaderboard (IQ, SCRUM-37)", () => {
       data: {
         subject: expect.any(String) as string,
         top: [
-          { username: "Alice", points: expect.any(Number) as number },
-          { username: "Bob", points: 0 },
+          {
+            username: "Alice",
+            points: expect.any(Number) as number,
+            rank: 1,
+            oldRank: 1,
+          },
+          { username: "Bob", points: 0, rank: 2, oldRank: 1 },
         ],
       },
     })
+  })
+
+  it("sends places 1 to 9 with the rank before the last question (E6)", async () => {
+    const noms = [
+      "Alice",
+      "Bob",
+      "Carol",
+      "Dan",
+      "Eve",
+      "Fay",
+      "Gus",
+      "Hugo",
+      "Ines",
+      "Jade",
+    ]
+    const question = createQuestion({ time: 30 })
+    const { game, sockets, start, status, reachAnswers } = setup(
+      createQuizz([question, createQuestion({ time: 30 })]),
+      noms,
+    )
+
+    await start()
+    sockets.forEach((socket, index) => {
+      game.selectAnswer(socket, [0], {
+        points: (10 - index) * 100,
+        tempsReponseMs: 1000,
+      })
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    game.advance()
+    game.advance()
+    await reachAnswers(question, false)
+    sockets.forEach((socket, index) => {
+      game.selectAnswer(socket, [0], {
+        points: index === 9 ? 5000 : 0,
+        tempsReponseMs: 1000,
+      })
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    game.advance()
+
+    const top =
+      (status(MANAGER)?.data as { top: unknown[] } | undefined)?.top ?? []
+
+    expect(top).toHaveLength(9)
+    expect(top.at(0)).toEqual({
+      username: "Jade",
+      points: 5100,
+      rank: 1,
+      oldRank: 10,
+    })
+    expect(top.at(1)).toEqual({
+      username: "Alice",
+      points: 1000,
+      rank: 2,
+      oldRank: 1,
+    })
+    expect(top.at(8)).toMatchObject({ username: "Hugo", rank: 9, oldRank: 8 })
+    expect(status("ines")?.data).toMatchObject({ rank: 10 })
   })
 
   it("sends no name when the leaderboard is hidden, but keeps each student's rank", async () => {
