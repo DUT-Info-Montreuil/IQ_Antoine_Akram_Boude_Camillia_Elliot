@@ -46,6 +46,8 @@ interface Props {
    * à la reprise : propositions cochées et boutons bloqués.
    */
   reponseEnvoyee?: number[]
+  /** Propositions envoyées, gardées pour l'écran de résultat S4 (SCRUM-36). */
+  onEnvoi?: (choix: number[]) => void
 }
 
 /** S3 « Répondre » sur le téléphone de l'étudiant (CU 2.3, SCRUM-27). */
@@ -56,6 +58,7 @@ const RepondreQuestion = ({
   media,
   duree,
   reponseEnvoyee,
+  onEnvoi,
 }: Props) => {
   const { socket, isConnected } = useSocket()
   const etat = useEtatConnexion()
@@ -93,6 +96,7 @@ const RepondreQuestion = ({
     }
 
     setEnvoyee(true)
+    onEnvoi?.(selection)
     socket.emit(EVENTS.PLAYER.SELECTED_ANSWER, {
       gameId,
       data: { answerKeys: selection },
