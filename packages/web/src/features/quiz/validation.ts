@@ -78,6 +78,51 @@ export const compiler = (motif: string): RegExp | null => {
 }
 
 /**
+ * Le serveur compile les expressions avec RE2, sans retour arrière : il refuse
+ * les assertions (?=…), (?!…), (?<=…), (?<!…) et les références arrière
+ * (\1 à \9, \k<nom>), que le RegExp du navigateur accepte.
+ */
+export const compatibleRe2 = (motif: string) => {
+  let dansClasse = false
+  let index = 0
+
+  while (index < motif.length) {
+    const car = motif[index]
+
+    if (car === "\\") {
+      const suivant = motif[index + 1] ?? ""
+
+      if (/[1-9]/u.test(suivant) || motif.startsWith("k<", index + 1)) {
+        return false
+      }
+
+      index += 2
+
+      continue
+    }
+
+    if (dansClasse) {
+      dansClasse = car !== "]"
+    } else if (car === "[") {
+      dansClasse = true
+    } else if (/^\(\?(?:[=!]|<[=!])/u.test(motif.slice(index))) {
+      return false
+    }
+
+    index += 1
+  }
+
+  return true
+}
+
+/**
+ * Le motif contient une lettre accentuée : les réponses étant comparées sans
+ * accents, il ne reconnaîtra jamais cette lettre (avertissement non bloquant).
+ */
+export const contientAccents = (motif: string) =>
+  /\p{M}/u.test(motif.normalize("NFD"))
+
+/**
  * Nettoyage d'une réponse avant correction (ScoreService.normaliser) :
  * minuscules, sans accents ni espaces superflus.
  */
@@ -205,7 +250,8 @@ const controlerRelier = (question: QuestionSaisie, ajouter: Ajouter) => {
 }
 
 /**
- * Réponse libre : expressions valides, chacune avec ses points.
+ * Réponse libre : expressions valides (et acceptées par RE2), chacune avec
+ * ses points.
  * Sans expression, la réponse est corrigée à la main.
  */
 const controlerLibre = (question: QuestionSaisie, ajouter: Ajouter) => {
@@ -220,6 +266,11 @@ const controlerLibre = (question: QuestionSaisie, ajouter: Ajouter) => {
       ajouter(["expressions", index, "motif"], "errors:quiz.expressionVide")
     } else if (!compiler(expression.motif)) {
       ajouter(["expressions", index, "motif"], "errors:quiz.expressionInvalide")
+    } else if (!compatibleRe2(expression.motif)) {
+      ajouter(
+        ["expressions", index, "motif"],
+        "errors:quiz.expressionNonSupportee",
+      )
     }
 
     controlerPoints(
@@ -448,12 +499,12 @@ export const changerType = (
 export const nettoyerQuestion = (question: QuestionSaisie): QuestionSaisie => ({
   ...question,
   propositions:
-      question.type === "QCM"
-          ? question.propositions.map((p) => ({
-            ...p,
-            points: p.estCorrecte ? p.points : 0,
-          }))
-          : [],
+    question.type === "QCM"
+      ? question.propositions.map((p) => ({
+          ...p,
+          points: p.estCorrecte ? p.points : 0,
+        }))
+      : [],
   paires: question.type === "RELIER" ? question.paires : [],
   expressions: question.type === "LIBRE" ? question.expressions : [],
 })

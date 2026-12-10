@@ -53,9 +53,10 @@ packages/web/src/
 │  └─ components/             IqHeader, CoursCard, ImportCoursDialog, DerouleCours, PdfPageCanvas
 ├─ features/quiz/             quiz d'un cours, écran E4
 │  ├─ types.ts                QuizSaisie, QuestionSaisie (QCM | RELIER | LIBRE), options moteur
-│  ├─ validation.ts           règles RG-06 / RG-07, barème, réponse libre (normaliser, évaluer)
-│  ├─ api/index.ts            QuizSource : quizHttp (routes /api/quiz) et quizMock (IndexedDB)
-│  ├─ queries.ts              quizQuery, creerQuiz, modifierQuiz, supprimerQuiz
+│  ├─ validation.ts           règles RG-06 / RG-07, barème, réponse libre (normaliser, évaluer, RE2, accents)
+│  ├─ expressions.ts          combinerResultats : test des expressions sur des exemples
+│  ├─ api/index.ts            QuizSource (quizHttp / quizMock) et ExpressionsSource (expressionsHttp / expressionsMock)
+│  ├─ queries.ts              quizQuery, creerQuiz, modifierQuiz, supprimerQuiz, testerExpression(s)
 │  └─ components/             ListeQuestions, EditeurQuestion, EditeurPropositions, EditeurPaires,
 │                             EditeurExpressions, OptionsAvancees, ParametresQuiz, champs
 ├─ features/seance/           séance en salle
@@ -71,11 +72,13 @@ packages/web/src/
 `features/cours/queries.ts` choisit la source :
 
 ```ts
-export const API_COURS_MOCK = import.meta.env.VITE_API_MOCK !== "false"
+export const API_COURS_MOCK = import.meta.env.VITE_API_MOCK === "true"
 ```
 
-- **Par défaut (mock)** : tout est stocké dans l'**IndexedDB** du navigateur (base `iq-mock-cours`, stores `cours`, `fichiers`, `quiz`). Les données survivent au rechargement, mais restent propres à chaque navigateur. Un badge « Mode démo » l'indique dans E2 et E3. Le mock reproduit les contrôles du serveur (signature `%PDF`, PDF lisible, règles du quiz, codes 400, 404, 413 et 422) et une petite latence.
-- **Vraies routes** : lancer le front avec `VITE_API_MOCK=false`. Les clients `coursHttp` et `quizHttp` appellent alors :
+- **Par défaut (vraies routes)** : le front appelle le back. Les clients `coursHttp`, `quizHttp` et `expressionsHttp` appellent les routes du tableau ci-dessous.
+- **Mock : lancer le front avec `VITE_API_MOCK=true`** (démo sans back). Tout est stocké dans l'**IndexedDB** du navigateur (base `iq-mock-cours`, stores `cours`, `fichiers`, `quiz`). Les données survivent au rechargement, mais restent propres à chaque navigateur. Un badge « Mode démo » l'indique dans E2 et E3. Le mock reproduit les contrôles du serveur (signature `%PDF`, PDF lisible, règles du quiz, codes 400, 404, 413 et 422) et une petite latence.
+
+Routes appelées par défaut :
 
 | Besoin | Route (dossier de conception) | Client |
 |---|---|---|
@@ -85,8 +88,11 @@ export const API_COURS_MOCK = import.meta.env.VITE_API_MOCK !== "false"
 | Fichier PDF | `GET /api/cours/{id}/versions/{n}/fichier` | `coursHttp.lireFichier` |
 | Créer un quiz | `POST /api/cours/{id}/quiz` (QuizSaisie) | `quizHttp.creer` |
 | Lire, modifier, supprimer un quiz | `GET` / `PUT` / `DELETE /api/quiz/{id}` | `quizHttp.*` |
+| Tester une expression sur des exemples | `POST /api/quiz/expressions/test` (`{motif, exemples}` → `{resultats: [{texte, reconnu}]}`) | `expressionsHttp.tester` |
 
 Les erreurs HTTP deviennent des `ApiError(status, cléI18n)` (`api/erreurs.ts`). Un 401 efface le jeton.
+
+Test des expressions (SCRUM-15, CU 1.3 étape 3) : `expressionsMock` compile le motif comme le serveur (insensible à la casse, syntaxe RE2) et le teste sur chaque exemple nettoyé ; un motif invalide ou non supporté donne un 400 `errors:quiz.expressionInvalide`. Côté HTTP, les exemples partent **bruts** (le serveur les nettoie). Un 400 garde sa clé si elle commence par `errors:quiz.`, sinon il devient `errors:quiz.expressionInvalide` ; un 401 passe tel quel ; toute autre erreur HTTP (403, 404, 5xx…) devient `errors:quiz.testExpressionEchoue` (la traduction générique de `requete` vise les cours). `testerExpressions` n'envoie pas une expression vide, ni une expression que le front sait déjà invalide ou non supportée par RE2 : l'erreur locale (`expressionInvalide`, `expressionNonSupportee`) est affichée sous l'expression, sans appel. Le bouton « Tester » reste grisé, avec une ligne d'aide, tant qu'il manque un exemple ou une expression testable.
 
 **Ajouts au contrat faits par le front, à valider avec le back :**
 - `CoursResume.nbPages` (affiché sur les cartes de E2) ;
@@ -96,7 +102,6 @@ Les erreurs HTTP deviennent des `ApiError(status, cléI18n)` (`api/erreurs.ts`).
 
 **Encore simulés côté front, sans route appelée :**
 - l'utilisateur connecté (`UTILISATEUR_MOCK`, en attendant `GET /api/auth/moi` et le LDAP) ;
-- le test d'expressions régulières (fait localement, en attendant `POST /api/quiz/expressions/test`) ;
 - les séances (`POST /api/seances` et la suite).
 
 ## 5. Temps réel : adaptateur vers le moteur Razzia
@@ -115,7 +120,7 @@ Limites actuelles :
 
 ## 6. Écran E4 : règles du quiz
 
-`features/quiz/validation.ts` regroupe les règles du CU 1.3. Les tests sont dans `features/quiz/test/validation.test.ts`.
+`features/quiz/validation.ts` regroupe les règles du CU 1.3. Les tests sont dans `features/quiz/test/validation.test.ts` et `features/quiz/test/expressions.test.ts`.
 
 | Élément | Règle |
 |---|---|
@@ -123,12 +128,13 @@ Limites actuelles :
 | Question | Un énoncé, une durée de **5 à 300 s**, des points maximum ≥ 1 |
 | QCM | **2 à 4** propositions (limite du moteur), au moins une bonne réponse qui rapporte au moins 1 point, des points de 0 à `pointsMax`. Cocher ou décocher une bonne réponse répartit les points automatiquement (`repartirPoints`) |
 | Points à relier | **2 à 8** paires complètes, sans élément en double. Chaque association juste vaut `pointsMax ÷ nombre de paires` |
-| Réponse libre | **0 à 10** expressions régulières valides, chacune avec ses points. Sans expression reconnue, la réponse est corrigée à la main. La réponse est nettoyée avant comparaison (minuscules, sans accents ni espaces superflus) |
+| Réponse libre | **0 à 10** expressions régulières valides, chacune avec ses points. Sans expression reconnue, la réponse est corrigée à la main. La réponse est nettoyée avant comparaison (minuscules, sans accents ni espaces superflus). Le serveur compile avec **RE2** : `compatibleRe2` refuse `(?=…)`, `(?!…)`, `(?<=…)`, `(?<!…)`, `\1` à `\9` et `\k<nom>` (erreur bloquante `errors:quiz.expressionNonSupportee`, affichée dès la saisie). Un motif avec des lettres accentuées (`café`) ne reconnaîtra jamais rien : avertissement non bloquant `manager:quiz.motifAvecAccents` |
 | Options avancées | Délai de lecture **3 à 15 s** (3 s par défaut), pénalité de 0 à `pointsMax`, mode de score (QCM), catégorie (40 caractères), note (300 caractères), média (`/media/...` ou `https://...`) |
 
 - Les erreurs s'affichent en direct dans l'en-tête (« Toutes les règles sont respectées » ou « N règle(s) à corriger »). Les champs concernés sont surlignés après une première tentative d'enregistrement.
 - Changer de type conserve la saisie des autres types. À l'enregistrement, `nettoyerQuestion` n'envoie que la liste du type choisi.
 - `completerQuiz` complète un quiz enregistré avec un ancien format (options manquantes).
+- Réponse libre, « Tester sur des exemples » : une réponse d'étudiant par ligne, puis le bouton **Tester** envoie un appel par expression non vide, en parallèle. Pour chaque exemple : la forme nettoyée, les numéros des expressions qui le reconnaissent, les points de la meilleure (`combinerResultats`) ou « À corriger ». Une expression refusée (400) est signalée sous sa ligne sans masquer les autres résultats ; une autre erreur s'affiche en message global. Les résultats disparaissent dès qu'un exemple ou une expression change (« relancez le test »).
 
 ## 7. Charte (DA) IQ
 
@@ -161,7 +167,7 @@ Les branches front du sprint 1 sont fusionnées dans `dev`. Restent à part : `d
 | SCRUM-11 Importer un support PDF | ✅ SCRUM-48 | SCRUM-49 |
 | SCRUM-12 Insérer un quiz dans le cours | ✅ SCRUM-57 | SCRUM-56 |
 | SCRUM-14 Question « points à relier » | ✅ SCRUM-72 | SCRUM-77 |
-| SCRUM-15 Question à réponse libre | 🔄 SCRUM-73 | SCRUM-78 |
+| SCRUM-15 Question à réponse libre | 🔄 SCRUM-73 (`feat-front/creer-question-reponse-libre`) | SCRUM-78 |
 | SCRUM-16 Paramétrer le quiz | ✅ SCRUM-74 | SCRUM-79 |
 | SCRUM-17 Modifier, déplacer, supprimer un quiz | ✅ SCRUM-75 | SCRUM-80 |
 | SCRUM-22 Présenter le cours | ✅ SCRUM-76 | SCRUM-81 |

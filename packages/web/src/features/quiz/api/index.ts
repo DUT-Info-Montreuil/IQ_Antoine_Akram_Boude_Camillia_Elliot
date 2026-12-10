@@ -3,7 +3,11 @@ import type {
   CoursDetail,
   ElementDeroule,
 } from "@razzia/web/features/cours/types"
-import type { Quiz, QuizSaisie } from "@razzia/web/features/quiz/types"
+import type {
+  Quiz,
+  QuizSaisie,
+  ReponseTestExpression,
+} from "@razzia/web/features/quiz/types"
 import { requete } from "@razzia/web/features/cours/api/http"
 import {
   executer,
@@ -11,7 +15,13 @@ import {
   STORE_COURS,
   STORE_QUIZ,
 } from "@razzia/web/features/cours/api/mock"
-import { dureeTotale, validerQuiz } from "@razzia/web/features/quiz/validation"
+import {
+  compatibleRe2,
+  compiler,
+  dureeTotale,
+  normaliserReponse,
+  validerQuiz,
+} from "@razzia/web/features/quiz/validation"
 import { ApiError } from "@razzia/web/lib/api"
 
 export interface QuizSource {
@@ -19,6 +29,11 @@ export interface QuizSource {
   obtenir: (idQuiz: number) => Promise<Quiz>
   modifier: (idQuiz: number, saisie: QuizSaisie) => Promise<Quiz>
   supprimer: (idQuiz: number) => Promise<void>
+}
+
+/** Test d'une expression sur des exemples de réponses (CU 1.3, étape 3). */
+export interface ExpressionsSource {
+  tester: (motif: string, exemples: string[]) => Promise<ReponseTestExpression>
 }
 
 /* ---------------------------------------------------------------- HTTP --- */
@@ -53,6 +68,53 @@ export const quizHttp: QuizSource = {
 
   supprimer: async (idQuiz) => {
     await requete(`/quiz/${idQuiz}?forcer=true`, { method: "DELETE" })
+  },
+}
+
+/**
+ * Erreur d'un test d'expression : un 400 signale une expression refusée par
+ * le moteur RE2 du serveur (sa clé est gardée si c'est une clé de quiz), un
+ * 401 passe tel quel, et toute autre erreur HTTP devient un échec du test
+ * (la traduction de `requete` vise les routes des cours).
+ */
+const estCleDeQuiz = (cle: string) => {
+  const [espace, chemin = ""] = cle.split(":")
+
+  return espace === "errors" && chemin.startsWith("quiz.")
+}
+
+const erreurDuTest = (error: ApiError) => {
+  if (error.status === StatusCodes.BAD_REQUEST) {
+    return new ApiError(
+      StatusCodes.BAD_REQUEST,
+      estCleDeQuiz(error.key) ? error.key : "errors:quiz.expressionInvalide",
+    )
+  }
+
+  if (error.status === StatusCodes.UNAUTHORIZED) {
+    return error
+  }
+
+  return new ApiError(error.status, "errors:quiz.testExpressionEchoue")
+}
+
+/**
+ * POST /api/quiz/expressions/test (tableaux 29 et 39) : un motif à la fois,
+ * exemples envoyés bruts (le serveur les nettoie comme à la correction).
+ */
+export const expressionsHttp: ExpressionsSource = {
+  tester: async (motif, exemples) => {
+    try {
+      const reponse = await requete(
+        "/quiz/expressions/test",
+        { method: "POST", ...json({ motif, exemples }) },
+        "errors:quiz.testExpressionEchoue",
+      )
+
+      return (await reponse.json()) as ReponseTestExpression
+    } catch (error) {
+      throw error instanceof ApiError ? erreurDuTest(error) : error
+    }
   },
 }
 
@@ -208,5 +270,27 @@ export const quizMock: QuizSource = {
 
       return undefined
     })
+  },
+}
+
+/**
+ * MOCK de POST /api/quiz/expressions/test : même compilation que le serveur
+ * (insensible à la casse, syntaxe RE2) sur chaque exemple nettoyé.
+ */
+export const expressionsMock: ExpressionsSource = {
+  tester: async (motif, exemples) => {
+    await patienter()
+    const expression = compatibleRe2(motif) ? compiler(motif) : null
+
+    if (!motif.trim() || !expression) {
+      throw echec(StatusCodes.BAD_REQUEST, "errors:quiz.expressionInvalide")
+    }
+
+    return {
+      resultats: exemples.map((texte) => ({
+        texte,
+        reconnu: expression.test(normaliserReponse(texte)),
+      })),
+    }
   },
 }
