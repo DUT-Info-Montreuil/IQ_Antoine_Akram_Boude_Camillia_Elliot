@@ -24,10 +24,12 @@ import {
 import AnnonceQuestion from "@razzia/web/features/seance/components/AnnonceQuestion"
 import AttenteSeance from "@razzia/web/features/seance/components/AttenteSeance"
 import BandeauConnexion from "@razzia/web/features/seance/components/BandeauConnexion"
+import FinQuizEtudiant from "@razzia/web/features/seance/components/FinQuizEtudiant"
 import RepondreQuestion from "@razzia/web/features/seance/components/RepondreQuestion"
 import ReponseEnvoyee, {
   RepriseEnCours,
 } from "@razzia/web/features/seance/components/ReponseEnvoyee"
+import ResultatEtudiant from "@razzia/web/features/seance/components/ResultatEtudiant"
 import {
   lireSeanceEtudiant,
   oublierSeanceEtudiant,
@@ -38,6 +40,11 @@ import {
   issueReset,
   retourSurSeance,
 } from "@razzia/web/features/seance/reprise"
+import {
+  SUIVI_INITIAL,
+  type SuiviQuestion,
+  suivreStatut,
+} from "@razzia/web/features/seance/resultatEtudiant"
 
 const DELAI_CLOTURE_MS = 2000
 
@@ -70,6 +77,8 @@ const PlayerGamePage = () => {
   const repriseEnAttente = useRef(false)
   // Le retour sur S2 est déjà parti : pas de second toast ni de seconde navigation.
   const retourFait = useRef(false)
+  // IQ (SCRUM-36) : propositions, réponse, nombre de joueurs et rang précédent pour S4.
+  const suivi = useRef<SuiviQuestion>(SUIVI_INITIAL)
 
   useSocketConnection()
 
@@ -146,6 +155,15 @@ const PlayerGamePage = () => {
         player,
       })
       setQuestionStates(currentQuestion)
+      suivi.current = suivreStatut(suivi.current, reconnectStatus)
+
+      const choixServeur = (extension as RepriseEtendue).reponseEnvoyee
+        ?.answerKeys
+
+      if (choixServeur) {
+        suivi.current = { ...suivi.current, choix: choixServeur, repondu: true }
+      }
+
       // IQ (SCRUM-26) : reprise, avec la réponse déjà enregistrée si le back l'envoie.
       setReprise((valeur) => valeur + 1)
       setReponseServeur(
@@ -190,6 +208,8 @@ const PlayerGamePage = () => {
     }
 
     const statut: Status<StatusDataMap> = createStatus(name, data)
+
+    suivi.current = suivreStatut(suivi.current, statut)
 
     if (name !== STATUS.SELECT_ANSWER) {
       setReponseServeur(undefined)
@@ -253,6 +273,7 @@ const PlayerGamePage = () => {
 
   // IQ (SCRUM-37) : quiz terminé, retour à l'attente S2 jusqu'au quiz suivant.
   useEvent(EVENTS.GAME.QUIZ_ENDED, () => {
+    suivi.current = SUIVI_INITIAL
     updatePlayer({
       status: createStatus(STATUS.WAIT, { text: "game:waitingForPlayers" }),
     })
@@ -345,6 +366,25 @@ const PlayerGamePage = () => {
         media={status.data.media}
         duree={status.data.time}
         reponseEnvoyee={reponseServeur}
+        onEnvoi={(choix) => {
+          suivi.current = { ...suivi.current, choix }
+        }}
+      />,
+    )
+  }
+
+  // IQ (SCRUM-36) : résultat de la question (S4) puis fin du quiz.
+  if (seance && status.name === STATUS.SHOW_RESULT) {
+    return avecBandeau(
+      <ResultatEtudiant data={status.data} suivi={suivi.current} />,
+    )
+  }
+
+  if (seance && status.name === STATUS.FINISHED) {
+    return avecBandeau(
+      <FinQuizEtudiant
+        data={status.data}
+        totalJoueurs={suivi.current.totalJoueurs}
       />,
     )
   }

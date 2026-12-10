@@ -319,10 +319,6 @@ const ManagerGamePage = () => {
     return <ClassementQuiz data={status.data} onReprendre={terminerQuiz} />
   }
 
-  if (contexte.seance && status.name === STATUS.FINISHED) {
-    return <ClassementQuiz data={status.data} onReprendre={terminerQuiz} />
-  }
-
   return avecBandeau(
     <GameWrapper
       statusName={status.name}

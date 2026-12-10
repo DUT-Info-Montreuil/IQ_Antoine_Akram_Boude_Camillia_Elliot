@@ -101,7 +101,25 @@
     "retourSeance": "Retour dans la séance",
     "reponseEnvoyee": "Réponse envoyée !",
     "reponseEnvoyeeAide": "Elle ne peut plus être modifiée. Le résultat arrive à la fin de la question.",
-    "reponseDejaEnregistree": "Votre réponse est déjà enregistrée."
+    "reponseDejaEnregistree": "Votre réponse est déjà enregistrée.",
+    "questionTerminee": "Question {{numero}} / {{total}} · terminée",
+    "dansLeMille": "Dans le mille !",
+    "pasCetteFois": "Pas cette fois",
+    "pasDeReponse": "Pas de réponse",
+    "bonneReponse": "Bonne réponse :",
+    "fausseAide": "Ce n’est pas la bonne réponse. La prochaine sera la bonne !",
+    "sansReponseAide": "Aucune réponse n’a été enregistrée pour cette question.",
+    "pointsClassement": "Points de classement",
+    "rangCourt": "{{rang}}e",
+    "rangPremier": "1er",
+    "surJoueurs": "sur {{nb}}",
+    "placesGagnees": "{{nb}} place(s)",
+    "placesPerdues": "{{nb}} place(s)",
+    "totalPoints": "Total : {{total}} points de classement",
+    "attenteSuivante": "En attente de la question suivante…",
+    "quizTermine": "Quiz terminé !",
+    "quizTermineAide": "Merci d’avoir participé. Voici votre classement final.",
+    "attenteEnseignant": "L’enseignant va reprendre le cours…"
   },
   "attenteSuite": "La suite arrive, restez connecté"
 }

@@ -101,7 +101,25 @@
     "retourSeance": "Back to the session",
     "reponseEnvoyee": "Answer submitted!",
     "reponseEnvoyeeAide": "It can no longer be changed. The result comes when the question ends.",
-    "reponseDejaEnregistree": "Your answer is already saved."
+    "reponseDejaEnregistree": "Your answer is already saved.",
+    "questionTerminee": "Question {{numero}} / {{total}} · finished",
+    "dansLeMille": "Bullseye!",
+    "pasCetteFois": "Not this time",
+    "pasDeReponse": "No answer",
+    "bonneReponse": "Right answer:",
+    "fausseAide": "That's not the right answer. You'll get the next one!",
+    "sansReponseAide": "No answer was recorded for this question.",
+    "pointsClassement": "Leaderboard points",
+    "rangCourt": "#{{rang}}",
+    "rangPremier": "#1",
+    "surJoueurs": "out of {{nb}}",
+    "placesGagnees": "{{nb}} place(s)",
+    "placesPerdues": "{{nb}} place(s)",
+    "totalPoints": "Total: {{total}} leaderboard points",
+    "attenteSuivante": "Waiting for the next question…",
+    "quizTermine": "Quiz finished!",
+    "quizTermineAide": "Thanks for taking part. Here is your final rank.",
+    "attenteEnseignant": "The teacher will resume the course…"
   },
   "attenteSuite": "The next step is coming, stay connected"
 }
