@@ -72,11 +72,13 @@ packages/web/src/
 `features/cours/queries.ts` choisit la source :
 
 ```ts
-export const API_COURS_MOCK = import.meta.env.VITE_API_MOCK !== "false"
+export const API_COURS_MOCK = import.meta.env.VITE_API_MOCK === "true"
 ```
 
-- **Par défaut (mock)** : tout est stocké dans l'**IndexedDB** du navigateur (base `iq-mock-cours`, stores `cours`, `fichiers`, `quiz`). Les données survivent au rechargement, mais restent propres à chaque navigateur. Un badge « Mode démo » l'indique dans E2 et E3. Le mock reproduit les contrôles du serveur (signature `%PDF`, PDF lisible, règles du quiz, codes 400, 404, 413 et 422) et une petite latence.
-- **Vraies routes** : lancer le front avec `VITE_API_MOCK=false`. Les clients `coursHttp` et `quizHttp` appellent alors :
+- **Par défaut (vraies routes)** : le front appelle le back. Les clients `coursHttp`, `quizHttp` et `expressionsHttp` appellent les routes du tableau ci-dessous.
+- **Mock : lancer le front avec `VITE_API_MOCK=true`** (démo sans back). Tout est stocké dans l'**IndexedDB** du navigateur (base `iq-mock-cours`, stores `cours`, `fichiers`, `quiz`). Les données survivent au rechargement, mais restent propres à chaque navigateur. Un badge « Mode démo » l'indique dans E2 et E3. Le mock reproduit les contrôles du serveur (signature `%PDF`, PDF lisible, règles du quiz, codes 400, 404, 413 et 422) et une petite latence.
+
+Routes appelées par défaut :
 
 | Besoin | Route (dossier de conception) | Client |
 |---|---|---|
@@ -90,7 +92,7 @@ export const API_COURS_MOCK = import.meta.env.VITE_API_MOCK !== "false"
 
 Les erreurs HTTP deviennent des `ApiError(status, cléI18n)` (`api/erreurs.ts`). Un 401 efface le jeton.
 
-Test des expressions (SCRUM-15, CU 1.3 étape 3) : `expressionsMock` compile le motif comme le serveur (insensible à la casse, syntaxe RE2) et le teste sur chaque exemple nettoyé ; un motif invalide ou non supporté donne un 400 `errors:quiz.expressionInvalide`. Côté HTTP, les exemples partent **bruts** (le serveur les nettoie) et un 400 devient `errors:quiz.expressionInvalide` ; les autres erreurs gardent leur clé (repli `errors:quiz.testExpressionEchoue`).
+Test des expressions (SCRUM-15, CU 1.3 étape 3) : `expressionsMock` compile le motif comme le serveur (insensible à la casse, syntaxe RE2) et le teste sur chaque exemple nettoyé ; un motif invalide ou non supporté donne un 400 `errors:quiz.expressionInvalide`. Côté HTTP, les exemples partent **bruts** (le serveur les nettoie). Un 400 garde sa clé si elle commence par `errors:quiz.`, sinon il devient `errors:quiz.expressionInvalide` ; un 401 passe tel quel ; toute autre erreur HTTP (403, 404, 5xx…) devient `errors:quiz.testExpressionEchoue` (la traduction générique de `requete` vise les cours). `testerExpressions` n'envoie pas une expression vide, ni une expression que le front sait déjà invalide ou non supportée par RE2 : l'erreur locale (`expressionInvalide`, `expressionNonSupportee`) est affichée sous l'expression, sans appel. Le bouton « Tester » reste grisé, avec une ligne d'aide, tant qu'il manque un exemple ou une expression testable.
 
 **Ajouts au contrat faits par le front, à valider avec le back :**
 - `CoursResume.nbPages` (affiché sur les cartes de E2) ;

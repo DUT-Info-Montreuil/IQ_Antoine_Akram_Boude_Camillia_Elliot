@@ -240,6 +240,33 @@ describe("réponse libre : compatibilité RE2 et accents", () => {
     ])
   })
 
+  it("ne compte pas les groupes connus de RE2 (non capturant, nommé, drapeau) comme incompatibles RE2", () => {
+    for (const motif of ["(?:a|b)", "(?<x>a)", "(?P<x>a)", "(?i)a"]) {
+      expect(compatibleRe2(motif)).toBe(true)
+    }
+  })
+
+  it("ne bloque pas un motif accentué (avertissement seulement)", () => {
+    const q = question({
+      type: "LIBRE",
+      expressions: [{ motif: "café", points: 1000 }],
+    })
+
+    expect(validerQuiz(quizAvec(q))).toEqual([])
+  })
+
+  it("accepte 10 expressions et en refuse 11", () => {
+    const expressions = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ motif: `m${i}`, points: 10 }))
+
+    expect(
+      cles(quizAvec(question({ type: "LIBRE", expressions: expressions(10) }))),
+    ).toEqual([])
+    expect(
+      cles(quizAvec(question({ type: "LIBRE", expressions: expressions(11) }))),
+    ).toEqual(["errors:quiz.tropDExpressions"])
+  })
+
   it("repère les lettres accentuées d'un motif", () => {
     expect(contientAccents("café")).toBe(true)
     expect(contientAccents("élève")).toBe(true)

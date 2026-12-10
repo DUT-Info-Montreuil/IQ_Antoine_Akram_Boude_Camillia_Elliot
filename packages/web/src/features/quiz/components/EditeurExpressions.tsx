@@ -8,7 +8,7 @@ import {
   Plus,
   X,
 } from "lucide-react"
-import { useState } from "react"
+import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import type {
   ExpressionSaisie,
@@ -26,6 +26,7 @@ import {
 import {
   combinerResultats,
   type ResultatExemple,
+  testable,
 } from "@razzia/web/features/quiz/expressions"
 import { testerExpressions } from "@razzia/web/features/quiz/queries"
 import {
@@ -43,10 +44,6 @@ interface Props {
   onChange: (changements: Partial<QuestionSaisie>) => void
 }
 
-/** Expression que le serveur saura compiler (non vide, valide, syntaxe RE2). */
-const testable = (motif: string) =>
-  motif.trim() !== "" && compiler(motif) !== null && compatibleRe2(motif)
-
 /** Erreur affichée dès la saisie : syntaxe refusée par le moteur RE2. */
 const erreurRe2 = (motif: string) =>
   motif.trim() !== "" && compiler(motif) !== null && !compatibleRe2(motif)
@@ -61,7 +58,8 @@ const signature = (expressions: ExpressionSaisie[], exemples: string[]) =>
 
 /**
  * Test des expressions sur des exemples (CU 1.3, étape 3) : un appel à
- * POST /api/quiz/expressions/test par expression (mock par défaut). Les
+ * POST /api/quiz/expressions/test par expression testable (vraie route par
+ * défaut, mock avec VITE_API_MOCK=true). Les
  * résultats ne valent que pour la saisie testée : dès qu'un exemple ou une
  * expression change, ils ne sont plus affichés.
  */
@@ -90,15 +88,22 @@ const useTestExpressions = (expressions: ExpressionSaisie[]) => {
         : "errors:quiz.testExpressionEchoue"
   }
 
+  const pret = lignes.length > 0 && expressions.some((e) => testable(e.motif))
+
   return {
     exemples,
     setExemples,
     lignes,
-    peutTester:
-      lignes.length > 0 &&
-      expressions.some((e) => testable(e.motif)) &&
-      !test.isPending,
-    lancer: () => test.mutate({ expressions, exemples: lignes }),
+    pret,
+    lancer: () => {
+      // Le bouton reste focalisable pendant le test (aria-disabled) : on
+      // ignore donc ici un second clic.
+      if (!pret || test.isPending) {
+        return
+      }
+
+      test.mutate({ expressions, exemples: lignes })
+    },
     enCours: test.isPending,
     resultats,
     erreursParExpression: actuel && test.data ? test.data.erreurs : [],
@@ -150,6 +155,8 @@ const LigneResultat = ({ resultat }: { resultat: ResultatExemple }) => {
 const TestExpressions = ({ etat }: { etat: EtatTest }) => {
   const { t } = useTranslation()
   const { exemples, setExemples, resultats, erreurGlobale, perimes } = etat
+  const idAide = useId()
+  const indisponible = !etat.pret && !etat.enCours
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-iq-fond p-5">
@@ -169,23 +176,42 @@ const TestExpressions = ({ etat }: { etat: EtatTest }) => {
         />
       </label>
 
-      <button
-        type="button"
-        className={clsx(bouton.sombre, "w-fit py-2")}
-        disabled={!etat.peutTester}
-        onClick={etat.lancer}
-      >
-        {etat.enCours ? (
-          <Loader className="size-4 text-white" />
-        ) : (
-          <FlaskConical className="size-4" />
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={clsx(
+            bouton.sombre,
+            "w-fit py-2",
+            etat.enCours && "cursor-wait",
+          )}
+          disabled={indisponible}
+          aria-disabled={etat.enCours || undefined}
+          aria-describedby={indisponible ? idAide : undefined}
+          onClick={etat.lancer}
+        >
+          {etat.enCours ? (
+            <span className="size-4" aria-hidden>
+              <Loader className="size-4 text-white" />
+            </span>
+          ) : (
+            <FlaskConical className="size-4" aria-hidden />
+          )}
+          {etat.enCours
+            ? t("manager:quiz.testEnCours")
+            : t("manager:quiz.tester")}
+        </button>
+        {indisponible && (
+          <span id={idAide} className="text-sm text-iq-gris">
+            {t("manager:quiz.testerIndisponible")}
+          </span>
         )}
-        {etat.enCours
-          ? t("manager:quiz.testEnCours")
-          : t("manager:quiz.tester")}
-      </button>
+      </div>
 
-      <div className="flex flex-col gap-2" aria-live="polite">
+      <div
+        className="flex flex-col gap-2"
+        aria-live="polite"
+        aria-busy={etat.enCours}
+      >
         {erreurGlobale && <MessageErreur cle={erreurGlobale} />}
 
         {perimes && (

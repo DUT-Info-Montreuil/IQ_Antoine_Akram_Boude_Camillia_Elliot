@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { requete } from "@razzia/web/features/cours/api/http"
 import { expressionsHttp, expressionsMock } from "@razzia/web/features/quiz/api"
-import { combinerResultats } from "@razzia/web/features/quiz/expressions"
+import {
+  combinerResultats,
+  erreurLocale,
+  testable,
+} from "@razzia/web/features/quiz/expressions"
 import { evaluerReponseLibre } from "@razzia/web/features/quiz/validation"
 import { ApiError } from "@razzia/web/lib/api"
 
@@ -48,7 +52,38 @@ describe("expressionsMock.tester", () => {
   })
 })
 
+describe("expressionsMock.tester — limites", () => {
+  it("répond une liste vide quand il n'y a aucun exemple", async () => {
+    await expect(expressionsMock.tester("paris", [])).resolves.toEqual({
+      resultats: [],
+    })
+  })
+
+  it("refuse un motif fait uniquement d'espaces", async () => {
+    await expect(echecDuMock("   ")).resolves.toMatchObject({
+      status: 400,
+      key: "errors:quiz.expressionInvalide",
+    })
+  })
+
+  it("ne reconnaît jamais un motif accentué, la réponse étant nettoyée", async () => {
+    await expect(
+      expressionsMock.tester("café", ["café", "Café", "cafe"]),
+    ).resolves.toEqual({
+      resultats: [
+        { texte: "café", reconnu: false },
+        { texte: "Café", reconnu: false },
+        { texte: "cafe", reconnu: false },
+      ],
+    })
+  })
+})
+
 describe("expressionsHttp.tester", () => {
+  beforeEach(() => {
+    requeteMock.mockReset()
+  })
+
   it("appelle POST /quiz/expressions/test avec le motif et les exemples bruts", async () => {
     requeteMock.mockResolvedValueOnce(
       Response.json({ resultats: [{ texte: "Paris", reconnu: true }] }),
@@ -69,7 +104,7 @@ describe("expressionsHttp.tester", () => {
     expect(repli).toBe("errors:quiz.testExpressionEchoue")
   })
 
-  it("traduit un 400 en expression invalide et laisse passer les autres erreurs", async () => {
+  it("traduit un 400 sans clé de quiz en expression invalide", async () => {
     requeteMock.mockRejectedValueOnce(
       new ApiError(400, "errors:cours.pasUnPdf"),
     )
@@ -78,14 +113,73 @@ describe("expressionsHttp.tester", () => {
       status: 400,
       key: "errors:quiz.expressionInvalide",
     })
+  })
 
+  it("garde la clé d'un 400 qui vient du quiz", async () => {
     requeteMock.mockRejectedValueOnce(
-      new ApiError(403, "errors:auth.forbidden"),
+      new ApiError(400, "errors:quiz.expressionNonSupportee"),
     )
 
-    await expect(expressionsHttp.tester("a", ["a"])).rejects.toMatchObject({
-      status: 403,
+    await expect(expressionsHttp.tester("(?=a)", ["a"])).rejects.toMatchObject({
+      status: 400,
+      key: "errors:quiz.expressionNonSupportee",
     })
+  })
+
+  it("laisse passer un 401 tel quel", async () => {
+    const nonConnecte = new ApiError(401, "errors:auth.unauthorized")
+
+    requeteMock.mockRejectedValueOnce(nonConnecte)
+
+    await expect(expressionsHttp.tester("a", ["a"])).rejects.toBe(nonConnecte)
+  })
+
+  it.each([
+    [404, "errors:cours.introuvable"],
+    [403, "errors:cours.accesRefuse"],
+    [500, "errors:quiz.testExpressionEchoue"],
+  ])(
+    "traduit un %i en échec du test, pas en erreur de cours",
+    async (status, cleDeRequete) => {
+      requeteMock.mockRejectedValueOnce(new ApiError(status, cleDeRequete))
+
+      await expect(expressionsHttp.tester("a", ["a"])).rejects.toMatchObject({
+        status,
+        key: "errors:quiz.testExpressionEchoue",
+      })
+    },
+  )
+
+  it("laisse passer une erreur réseau", async () => {
+    const reseau = new TypeError("Failed to fetch")
+
+    requeteMock.mockRejectedValueOnce(reseau)
+
+    await expect(expressionsHttp.tester("a", ["a"])).rejects.toBe(reseau)
+  })
+})
+
+describe("erreurLocale et testable", () => {
+  it("ne signale rien pour un motif vide ou valide", () => {
+    expect(erreurLocale("")).toBeNull()
+    expect(erreurLocale("   ")).toBeNull()
+    expect(erreurLocale("^paris$")).toBeNull()
+  })
+
+  it("signale un motif invalide ou non supporté par RE2", () => {
+    expect(erreurLocale("pari(s")).toBe("errors:quiz.expressionInvalide")
+    expect(erreurLocale("(?=a)")).toBe("errors:quiz.expressionNonSupportee")
+    expect(erreurLocale("(a)\\1")).toBe("errors:quiz.expressionNonSupportee")
+  })
+
+  it("ne rend testable qu'un motif non vide sans erreur locale", () => {
+    expect(["", "  ", "pari(s", "(?=a)", "^paris$"].map(testable)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ])
   })
 })
 
@@ -139,5 +233,86 @@ describe("combinerResultats", () => {
       [[], null],
       [[2], 500],
     ])
+  })
+})
+
+describe("combinerResultats — limites", () => {
+  const reponse = (...reconnus: boolean[]) => ({
+    resultats: reconnus.map((reconnu, i) => ({ texte: `e${i}`, reconnu })),
+  })
+
+  it("retient les points les plus élevés même si l'expression est plus loin", () => {
+    const expressions = [
+      { motif: "a", points: 100 },
+      { motif: "b", points: 500 },
+    ]
+
+    expect(
+      combinerResultats({
+        expressions,
+        resultatsParExpression: [reponse(true), reponse(true)],
+        exemples: ["x"],
+      }),
+    ).toEqual([{ texte: "x", nettoye: "x", reconnuePar: [1, 2], points: 500 }])
+  })
+
+  it("garde 0 point (et non « À corriger ») pour une expression à 0 reconnue", () => {
+    expect(
+      combinerResultats({
+        expressions: [{ motif: "a", points: 0 }],
+        resultatsParExpression: [reponse(true)],
+        exemples: ["x"],
+      })[0].points,
+    ).toBe(0)
+  })
+
+  it("renvoie une liste vide sans exemple, et tout à corriger sans expression", () => {
+    expect(
+      combinerResultats({
+        expressions: [],
+        resultatsParExpression: [],
+        exemples: [],
+      }),
+    ).toEqual([])
+    expect(
+      combinerResultats({
+        expressions: [],
+        resultatsParExpression: [],
+        exemples: ["Paris"],
+      }),
+    ).toEqual([
+      { texte: "Paris", nettoye: "paris", reconnuePar: [], points: null },
+    ])
+  })
+
+  it("ignore des points non saisis (NaN) dans le calcul du maximum", () => {
+    const resultats = combinerResultats({
+      expressions: [
+        { motif: "a", points: Number.NaN },
+        { motif: "b", points: 300 },
+        { motif: "c", points: Number.NaN },
+      ],
+      resultatsParExpression: [
+        reponse(true, true),
+        reponse(true, false),
+        reponse(false, true),
+      ],
+      exemples: ["x", "y"],
+    })
+
+    expect(resultats.map((r) => [r.reconnuePar, r.points])).toEqual([
+      [[1, 2], 300],
+      [[1, 3], null],
+    ])
+  })
+
+  it("ignore une réponse plus courte que la liste d'exemples", () => {
+    expect(
+      combinerResultats({
+        expressions: [{ motif: "a", points: 100 }],
+        resultatsParExpression: [reponse(true)],
+        exemples: ["x", "y"],
+      }).map((c) => c.points),
+    ).toEqual([100, null])
   })
 })
