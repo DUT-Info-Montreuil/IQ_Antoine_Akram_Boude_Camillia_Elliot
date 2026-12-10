@@ -164,7 +164,16 @@
     "resultatTelephone": "Each student sees their own result on their phone",
     "afficherClassement": "Show the leaderboard",
     "questionSuivante": "Next question",
-    "terminerQuiz": "End the quiz"
+    "terminerQuiz": "End the quiz",
+    "classement": "Leaderboard",
+    "apresQuestions": "After {{nb}} question(s)",
+    "tableauHonneur": "Hall of fame",
+    "pointsCourts": "{{points}} pts",
+    "rang": "Place {{rang}}",
+    "classementMasque": "This quiz's leaderboard is not shown. Each student sees their rank on their phone.",
+    "classementVide": "Nobody took part in this quiz.",
+    "egaliteRapidite": "Tied scores: the fastest comes first. Only nicknames are shown.",
+    "reprendreCours": "Back to the course"
   },
   "quiz": {
     "quiz": "Quiz",

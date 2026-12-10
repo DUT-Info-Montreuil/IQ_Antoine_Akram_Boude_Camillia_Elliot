@@ -19,6 +19,7 @@ import {
 } from "@razzia/web/features/game/utils/constants"
 import { createStatus } from "@razzia/web/features/game/utils/createStatus"
 import AnnonceQuestion from "@razzia/web/features/seance/components/AnnonceQuestion"
+import ClassementQuiz from "@razzia/web/features/seance/components/ClassementQuiz"
 import QuestionEnCours from "@razzia/web/features/seance/components/QuestionEnCours"
 import ResultatQuestion from "@razzia/web/features/seance/components/ResultatQuestion"
 import SalleAttente from "@razzia/web/features/seance/components/SalleAttente"
@@ -107,6 +108,16 @@ const ManagerGamePage = () => {
 
     navigate({ to: "/manager/cours" })
   }
+
+  // IQ (SCRUM-37) : « Reprendre le cours » termine la partie côté serveur,
+  // puis l'enseignant revient à la présentation, dans la même séance.
+  const terminerQuiz = () => {
+    if (gameId) {
+      socket.emit(EVENTS.MANAGER.END_QUIZ, { gameId })
+    }
+  }
+
+  useEvent(EVENTS.MANAGER.QUIZ_ENDED, retourCours)
 
   const avancer = () => {
     if (gameId) {
@@ -262,6 +273,10 @@ const ManagerGamePage = () => {
         onSuivante={avancer}
       />
     )
+  }
+
+  if (contexte.seance && status.name === STATUS.FINISHED) {
+    return <ClassementQuiz data={status.data} onReprendre={terminerQuiz} />
   }
 
   return (

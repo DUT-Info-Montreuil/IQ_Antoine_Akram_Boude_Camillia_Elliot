@@ -161,7 +161,16 @@
     "resultatTelephone": "Chaque étudiant voit son propre résultat sur son téléphone",
     "afficherClassement": "Afficher le classement",
     "questionSuivante": "Question suivante",
-    "terminerQuiz": "Terminer le quiz"
+    "terminerQuiz": "Terminer le quiz",
+    "classement": "Classement",
+    "apresQuestions": "Après {{nb}} question(s)",
+    "tableauHonneur": "Tableau d’honneur",
+    "pointsCourts": "{{points}} pts",
+    "rang": "Place {{rang}}",
+    "classementMasque": "Le classement de ce quiz n’est pas affiché. Chaque étudiant voit son rang sur son téléphone.",
+    "classementVide": "Personne n’a participé à ce quiz.",
+    "egaliteRapidite": "Égalité de points : le plus rapide passe devant. Seuls les pseudos sont affichés.",
+    "reprendreCours": "Reprendre le cours"
   },
   "quiz": {
     "quiz": "Quiz",
