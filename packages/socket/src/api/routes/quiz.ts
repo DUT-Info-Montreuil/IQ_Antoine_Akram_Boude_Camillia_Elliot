@@ -1,5 +1,6 @@
 import { zValidator } from "@hono/zod-validator"
 import { StatusCodes } from "http-status-codes"
+import { classementQuizQueryValidator } from "@razzia/common/validators/classement"
 import {
   quizParamsValidator,
   quizSaisieSchema,
@@ -8,6 +9,7 @@ import {
 import { apiFactory } from "@razzia/socket/api/factory"
 import { requireManager } from "@razzia/socket/api/middleware"
 import { i18nHook } from "@razzia/socket/api/validation"
+import { classementQuiz } from "@razzia/socket/services/classement"
 import { utilisateurCourant } from "@razzia/socket/services/cours"
 import {
   modifierQuiz,
@@ -30,6 +32,24 @@ const routes = apiFactory
           await utilisateurCourant(),
         ),
       ),
+  )
+  // SCRUM-39 (CU 3.1, Tableau 38) : classement du quiz dans une séance.
+  .get(
+    "/:idQuiz/classement",
+    zValidator("param", quizParamsValidator, i18nHook),
+    zValidator("query", classementQuizQueryValidator, i18nHook),
+    async (c) => {
+      const { seance, limite } = c.req.valid("query")
+
+      return c.json(
+        await classementQuiz({
+          idQuiz: c.req.valid("param").idQuiz,
+          idDemandeur: await utilisateurCourant(),
+          idSeance: seance,
+          limite,
+        }),
+      )
+    },
   )
   .put(
     "/:idQuiz",

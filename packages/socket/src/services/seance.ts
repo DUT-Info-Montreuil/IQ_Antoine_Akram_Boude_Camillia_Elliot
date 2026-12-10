@@ -372,7 +372,7 @@ export const versMoteur = (
 })
 
 /** Barème des QCM du quiz, dans l'ordre où versMoteur les donne au moteur. */
-const chargerBareme = async (idQuiz: number) => {
+export const chargerBareme = async (idQuiz: number) => {
   const db = getDb()
   const questions = await db
     .select({
