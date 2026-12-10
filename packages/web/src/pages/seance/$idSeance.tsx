@@ -18,6 +18,11 @@ import {
   oublierSeanceEtudiant,
   rejoindreSeance,
 } from "@razzia/web/features/seance/etudiant"
+import { useEtatConnexion } from "@razzia/web/features/seance/hooks/useEtatConnexion"
+import {
+  delaiEssai,
+  erreurDefinitive,
+} from "@razzia/web/features/seance/reprise"
 import { ApiError } from "@razzia/web/lib/api"
 
 /**
@@ -33,6 +38,11 @@ const AttenteSeancePage = () => {
   const [seance] = useState(lireSeanceEtudiant)
   const [inscrit, setInscrit] = useState(false)
   const connexionEnvoyee = useRef(false)
+  // IQ (SCRUM-26) : nouvel essai après une erreur réseau ou serveur.
+  const [essai, setEssai] = useState(0)
+  const echecs = useRef(0)
+  const minuteurEssai = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const etat = useEtatConnexion()
   const { t } = useTranslation()
 
   useSocketConnection()
@@ -42,6 +52,28 @@ const AttenteSeancePage = () => {
     toast.error(t(cle))
     void navigate({ to: "/" })
   }
+
+  const relancer = () => setEssai((valeur) => valeur + 1)
+
+  // Délai croissant (3 s, 6 s, puis 12 s), un seul essai programmé à la fois.
+  const reessayer = () => {
+    connexionEnvoyee.current = false
+    echecs.current += 1
+    clearTimeout(minuteurEssai.current)
+    minuteurEssai.current = setTimeout(relancer, delaiEssai(echecs.current))
+  }
+
+  // Une demande de ticket finie après le départ de S2 ne fait plus rien.
+  const monte = useRef(true)
+
+  useEffect(() => {
+    monte.current = true
+
+    return () => {
+      monte.current = false
+      clearTimeout(minuteurEssai.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!isConnected) {
@@ -73,8 +105,27 @@ const AttenteSeancePage = () => {
       : rejoindreSeance(seance.idSeance, seance.pseudo).then((r) => r.ticket)
 
     ticket
-      .then((valeur) => socket.emit(EVENTS.PLAYER.LOGIN, { ticket: valeur }))
+      .then((valeur) => {
+        if (!monte.current) {
+          return
+        }
+
+        echecs.current = 0
+        socket.emit(EVENTS.PLAYER.LOGIN, { ticket: valeur })
+      })
       .catch((erreur: unknown) => {
+        if (!monte.current) {
+          return
+        }
+
+        // IQ (SCRUM-26) : on quitte la séance sur un refus 4xx définitif ;
+        // sinon (408, 429, 5xx, réseau) on réessaie (reconnexion ou délai).
+        if (!erreurDefinitive(erreur)) {
+          reessayer()
+
+          return
+        }
+
         quitter(
           erreur instanceof ApiError
             ? erreur.key
@@ -82,7 +133,7 @@ const AttenteSeancePage = () => {
         )
       })
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected, seance, socket])
+  }, [isConnected, seance, socket, essai])
 
   useEvent(EVENTS.PLAYER.SEANCE_JOINED, () => {
     setInscrit(true)
@@ -126,7 +177,8 @@ const AttenteSeancePage = () => {
     <AttenteSeance
       pseudo={seance.pseudo}
       titreCours={seance.titreCours}
-      connecte={isConnected && inscrit}
+      // Connecté mais pas encore inscrit (ticket en cours) : reconnexion.
+      etat={etat === "connecte" && !inscrit ? "reconnexion" : etat}
     />
   )
 }
