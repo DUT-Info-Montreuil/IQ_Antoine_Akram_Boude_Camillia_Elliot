@@ -233,7 +233,7 @@
     "expressions": "Expressions de correction",
     "expressionsAide": "la réponse rapporte les points de la meilleure expression reconnue",
     "sansExpression": "Aucune expression : chaque réponse sera à corriger à la main après la question.",
-    "motifPlaceholder": "^cle[- ]?valeur$",
+    "motifPlaceholder": "Ex. : paris ou ^paris$",
     "expression": "Expression {{numero}}",
     "pointsExpression": "Points de l'expression {{numero}}",
     "retirerExpression": "Retirer l'expression {{numero}}",

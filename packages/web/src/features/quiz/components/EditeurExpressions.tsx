@@ -280,7 +280,7 @@ const EditeurExpressions = ({ question, erreurs, onChange }: Props) => {
                 </span>
                 <input
                   className={clsx(
-                    "min-w-0 flex-1 bg-transparent px-1 py-2 focus:outline-none",
+                    "min-w-0 flex-1 bg-transparent px-1 py-2 placeholder:text-iq-gris/60 focus:outline-none",
                     (erreurMotif ?? erreurTest) && "text-red-600",
                   )}
                   value={expression.motif}

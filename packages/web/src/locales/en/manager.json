@@ -233,7 +233,7 @@
     "expressions": "Grading expressions",
     "expressionsAide": "the answer earns the points of the best matching expression",
     "sansExpression": "No expression: every answer will be graded by hand after the question.",
-    "motifPlaceholder": "^key[- ]?value$",
+    "motifPlaceholder": "e.g. paris or ^paris$",
     "expression": "Expression {{numero}}",
     "pointsExpression": "Points for expression {{numero}}",
     "retirerExpression": "Remove expression {{numero}}",
