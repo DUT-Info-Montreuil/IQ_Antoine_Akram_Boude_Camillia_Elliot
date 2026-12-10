@@ -94,7 +94,14 @@
     "valider": "Valider ma réponse",
     "uneSeuleReponse": "Une seule réponse, non modifiable après validation.",
     "quizCommence": "Le quiz commence",
-    "preparezVous": "Préparez-vous"
+    "preparezVous": "Préparez-vous",
+    "reconnexion": "Reconnexion en cours…",
+    "horsLigneAide": "Hors ligne : l’écran reprendra dès le retour du réseau.",
+    "reprise": "Reprise de la séance…",
+    "retourSeance": "Retour dans la séance",
+    "reponseEnvoyee": "Réponse envoyée !",
+    "reponseEnvoyeeAide": "Elle ne peut plus être modifiée. Le résultat arrive à la fin de la question.",
+    "reponseDejaEnregistree": "Votre réponse est déjà enregistrée."
   },
   "attenteSuite": "La suite arrive, restez connecté"
 }
