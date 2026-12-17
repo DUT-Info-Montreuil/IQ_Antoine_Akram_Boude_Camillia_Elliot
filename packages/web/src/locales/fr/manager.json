@@ -119,7 +119,6 @@
     "retourMesCours": "Retour à la liste de vos cours.",
     "aideDeroule": "Glissez une carte pour réorganiser le cours. Sur tablette, gardez le doigt appuyé dessus.",
     "deplacerElement": "Déplacer : {{element}}",
-    "enregistrementOrdre": "Enregistrement…",
     "ordreEnregistre": "Ordre enregistré",
     "instructionsDeplacement": "Pour déplacer cet élément, appuyez sur Espace, déplacez-le avec les flèches, puis appuyez de nouveau sur Espace pour le poser. Échap annule.",
     "annonceSaisie": "Vous déplacez {{element}}. Flèches pour le déplacer, Espace pour le poser, Échap pour annuler.",

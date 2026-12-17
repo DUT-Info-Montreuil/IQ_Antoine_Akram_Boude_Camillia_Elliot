@@ -122,7 +122,6 @@
     "retourMesCours": "Back to your course list.",
     "aideDeroule": "Drag a card to reorder the course. On a tablet, press and hold it.",
     "deplacerElement": "Move: {{element}}",
-    "enregistrementOrdre": "Saving…",
     "ordreEnregistre": "Order saved",
     "instructionsDeplacement": "To move this item, press Space, move it with the arrow keys, then press Space again to drop it. Escape cancels.",
     "annonceSaisie": "You are moving {{element}}. Use the arrow keys to move it, Space to drop it, Escape to cancel.",

@@ -49,9 +49,12 @@ const CoursEditeurPage = () => {
 
   const mutationReorganiser = useMutation({
     mutationFn: (ordre: ElementOrdre[]) => reorganiserDeroule(idCours, ordre),
+    // Seulement le détail du cours (exact) : sans ça, la clé du PDF, qui commence
+    // pareil, est rechargée aussi et toutes les pages se redessinent.
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: coursKeys.detail(idCours),
+        exact: true,
       })
     },
     onError: async (erreur: unknown) => {
@@ -63,6 +66,7 @@ const CoursEditeurPage = () => {
       })
       await queryClient.invalidateQueries({
         queryKey: coursKeys.detail(idCours),
+        exact: true,
       })
     },
   })

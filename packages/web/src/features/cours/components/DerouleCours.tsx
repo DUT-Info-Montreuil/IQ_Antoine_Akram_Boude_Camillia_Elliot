@@ -608,26 +608,15 @@ const DerouleCours = ({
 
         <p
           role="status"
-          className={`flex items-center gap-1.5 font-semibold transition-opacity duration-300 ${
-            enregistrement === "pending" || confirmation
-              ? "opacity-100"
-              : "opacity-0"
+          className={`flex items-center gap-1.5 font-semibold text-iq-olive transition-opacity duration-300 ${
+            confirmation ? "opacity-100" : "opacity-0"
           }`}
         >
-          {enregistrement === "pending" ? (
+          {confirmation && (
             <>
-              <Loader className="size-4 text-iq-olive" />
-              {t("manager:cours.enregistrementOrdre")}
+              <Check className="size-4 text-iq-mousse" />
+              {t("manager:cours.ordreEnregistre")}
             </>
-          ) : (
-            confirmation && (
-              <>
-                <Check className="size-4 text-iq-mousse" />
-                <span className="text-iq-olive">
-                  {t("manager:cours.ordreEnregistre")}
-                </span>
-              </>
-            )
           )}
         </p>
       </div>
