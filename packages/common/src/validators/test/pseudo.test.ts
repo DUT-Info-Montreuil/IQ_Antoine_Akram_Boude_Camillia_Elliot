@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   clePseudo,
   contientMotInterdit,
+  FILTRE_MOTS_INTERDITS_ACTIF,
   pseudoSeanceValidator,
 } from "@razzia/common/validators/pseudo"
 
@@ -38,10 +39,22 @@ describe("pseudoSeanceValidator (CU 2.2, cas 5b)", () => {
     ["Ali​ce", "errors:participation.pseudoInvalide"],
     ["Ali\u0007ce", "errors:participation.pseudoInvalide"],
     ["‮ecilA", "errors:participation.pseudoInvalide"],
-    ["Gros Connard", "errors:participation.pseudoRefuse"],
   ])("refuse %j", (pseudo, cle) => {
     expect(erreur(pseudo)).toBe(cle)
   })
+})
+
+describe("filtre des mots interdits (SCRUM-164)", () => {
+  it.runIf(FILTRE_MOTS_INTERDITS_ACTIF)("refuse un mot interdit", () => {
+    expect(erreur("Gros Connard")).toBe("errors:participation.pseudoRefuse")
+  })
+
+  it.skipIf(FILTRE_MOTS_INTERDITS_ACTIF)(
+    "accepte un mot interdit tant que le filtre est désactivé",
+    () => {
+      expect(erreur("Gros Connard")).toBeUndefined()
+    },
+  )
 })
 
 describe("contientMotInterdit", () => {
