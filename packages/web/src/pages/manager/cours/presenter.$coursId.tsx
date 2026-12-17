@@ -12,13 +12,17 @@ import { useCallback, useEffect, useRef } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 import { z } from "zod"
-import type { ElementDeroule } from "@razzia/web/features/cours/types"
+import type {
+  CoursDetail,
+  ElementDeroule,
+} from "@razzia/web/features/cours/types"
 import { STATUS } from "@razzia/common/types/game/status"
 import plume from "@razzia/web/assets/iq/plume.png"
 import AlertDialog from "@razzia/web/components/AlertDialog"
 import Loader from "@razzia/web/components/Loader"
 import PdfPageCanvas from "@razzia/web/features/cours/components/PdfPageCanvas"
 import { usePdfDocument } from "@razzia/web/features/cours/hooks/usePdfDocument"
+import { sequenceDeroule } from "@razzia/web/features/cours/sequence"
 import {
   coursQuery,
   fichierCoursQuery,
@@ -56,31 +60,18 @@ type Etape =
   | { type: "page"; numero: number }
   | { type: "quiz"; element: ElementDeroule; numero: number; page: number }
 
-/** Déroulé projeté : chaque page, suivie des quiz placés après elle. */
-const construireEtapes = (
-  nbPages: number,
-  deroule: ElementDeroule[],
-): Etape[] => {
-  const quiz = deroule
-    .filter((e) => e.type === "QUIZ")
-    .sort((a, b) => (a.apresPage ?? 0) - (b.apresPage ?? 0) || a.rang - b.rang)
-
-  return Array.from({ length: nbPages }, (_, index): Etape[] => {
-    const numero = index + 1
-
-    return [
-      { type: "page", numero },
-      ...quiz
-        .filter((e) => e.apresPage === numero)
-        .map((element): Etape => ({
-          type: "quiz",
-          element,
-          numero: quiz.indexOf(element) + 1,
-          page: numero,
-        })),
-    ]
-  }).flat()
-}
+/** Déroulé projeté, dans l'ordre rangé dans l'éditeur (glisser-déposer compris). */
+const construireEtapes = (cours: CoursDetail, nbPages: number): Etape[] =>
+  sequenceDeroule({
+    nbPages,
+    deroule: cours.deroule,
+    ordre: cours.ordre,
+  }).map(
+    (e): Etape =>
+      e.type === "PAGE"
+        ? { type: "page", numero: e.numero }
+        : { type: "quiz", element: e.element, numero: e.numero, page: e.page },
+  )
 
 /** Présentation du cours en salle (E5), page par page, quiz compris. */
 const PresentationPage = () => {
@@ -103,7 +94,7 @@ const PresentationPage = () => {
   const pdf = usePdfDocument(fichier.data)
   const etapes =
     pdf.etat === "pret" && cours.data
-      ? construireEtapes(pdf.document.numPages, cours.data.deroule)
+      ? construireEtapes(cours.data, pdf.document.numPages)
       : []
   const total = etapes.length
   const indice = Math.min(Math.max(etapeDemandee ?? 1, 1), Math.max(total, 1))
