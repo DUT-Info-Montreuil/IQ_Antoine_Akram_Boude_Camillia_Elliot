@@ -515,3 +515,71 @@ describe("manager:endQuiz (SCRUM-37)", () => {
     expect(definir).toHaveBeenLastCalledWith(false)
   })
 })
+
+describe("GET /api/seances/:id/participants/moi (SCRUM-26)", () => {
+  it("retrouve le pseudo de l'étudiant déjà inscrit", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { token: tokenEtudiant } = await mintToken(
+        "etudiant-reconnexion",
+        SESSION_ROLES.PLAYER,
+    )
+
+    const inscription = await app.request(
+        `/api/seances/${idSeance}/participants`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokenEtudiant}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ pseudo: "Antoine" }),
+        },
+    )
+
+    expect(inscription.status).toBe(StatusCodes.CREATED)
+
+    const reconnexion = await app.request(
+        `/api/seances/${idSeance}/participants/moi`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${tokenEtudiant}`,
+          },
+        },
+    )
+
+    expect(reconnexion.status).toBe(StatusCodes.OK)
+    expect(await reconnexion.json()).toEqual({
+      pseudo: "Antoine",
+    })
+  })
+
+  it("répond 404 pour un nouvel étudiant non inscrit", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+    const { token: tokenEtudiant } = await mintToken(
+        "nouvel-etudiant",
+        SESSION_ROLES.PLAYER,
+    )
+
+    const reponse = await app.request(
+        `/api/seances/${idSeance}/participants/moi`,
+        {
+          headers: {
+            Authorization: `Bearer ${tokenEtudiant}`,
+          },
+        },
+    )
+
+    expect(reponse.status).toBe(StatusCodes.NOT_FOUND)
+  })
+
+  it("refuse la récupération du pseudo par un enseignant", async () => {
+    const { idSeance } = (await ouvrirSeance()).corps
+
+    const reponse = await appel(
+        `/seances/${idSeance}/participants/moi`,
+    )
+
+    expect(reponse.status).toBe(StatusCodes.FORBIDDEN)
+  })
+})
