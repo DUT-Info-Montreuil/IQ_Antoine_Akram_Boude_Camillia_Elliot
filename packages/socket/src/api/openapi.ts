@@ -39,6 +39,14 @@ const idSeance = {
   schema: { type: "integer", minimum: 1 },
 }
 
+const idLancement = {
+  name: "idLancement",
+  in: "path",
+  required: true,
+  description: "Identifiant d'une question lancée dans une séance",
+  schema: { type: "integer", minimum: 1 },
+}
+
 const enseignant = [{ jeton: [] }]
 
 export const openapi = {
@@ -62,6 +70,10 @@ export const openapi = {
     { name: "Cours", description: "CU 1.2 — importer un support PDF, déroulé" },
     { name: "Quiz", description: "CU 1.3 — insérer et paramétrer un quiz" },
     { name: "Séances", description: "CU 2.1 / 2.2 — animer et rejoindre" },
+    {
+      name: "Corrections",
+      description: "CU 2.4 — corriger les réponses libres",
+    },
     {
       name: "Razzia",
       description: "Routes héritées de Razzia (moteur de partie)",
@@ -248,6 +260,77 @@ export const openapi = {
           ticket: {
             type: "string",
             description: "Ticket signé, 5 min, à usage unique (player:login)",
+          },
+        },
+      },
+      MaParticipation: {
+        type: "object",
+        properties: {
+          pseudo: { type: "string", example: "LaCle" },
+        },
+      },
+      ReponsesACorriger: {
+        type: "object",
+        properties: {
+          idLancement: { type: "integer", example: 12 },
+          pointsMax: { type: "integer", example: 1000 },
+          totalReponses: { type: "integer", example: 3 },
+          reponses: {
+            type: "array",
+            description:
+              "Réponses identiques regroupées (casse et espaces ignorés)",
+            items: {
+              type: "object",
+              properties: {
+                texte: { type: "string", example: "clé-valeur" },
+                idsReponses: {
+                  type: "array",
+                  items: { type: "integer" },
+                  example: [41, 44],
+                },
+                participants: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      idReponse: { type: "integer" },
+                      pseudo: {
+                        type: "string",
+                        nullable: true,
+                        description: "null si pseudos générés ou anonymisé",
+                      },
+                    },
+                  },
+                },
+                pointsMax: { type: "integer", example: 1000 },
+              },
+            },
+          },
+        },
+      },
+      ResultatCorrection: {
+        type: "object",
+        properties: {
+          idLancement: { type: "integer", example: 12 },
+          idsReponses: {
+            type: "array",
+            items: { type: "integer" },
+            example: [41, 44],
+          },
+          pointsAttribues: { type: "integer", example: 1000 },
+          nbReponsesCorrigees: { type: "integer", example: 2 },
+          classement: {
+            type: "array",
+            description: "Classement du quiz recalculé après la correction",
+            items: {
+              type: "object",
+              properties: {
+                rang: { type: "integer", example: 1 },
+                idParticipation: { type: "integer" },
+                pseudo: { type: "string", nullable: true },
+                points: { type: "integer" },
+              },
+            },
           },
         },
       },
@@ -579,6 +662,90 @@ export const openapi = {
           },
           409: { ...erreur, description: "Pseudo pris, avec une suggestion" },
           410: { ...erreur, description: "Séance terminée" },
+        },
+      },
+    },
+    "/seances/{idSeance}/participants/moi": {
+      get: {
+        tags: ["Séances"],
+        summary: "Reconnexion : retrouver son pseudo dans la séance",
+        description:
+          "Pour une session étudiant déjà inscrite, renvoie son pseudo pour " +
+          "revenir dans la séance sans le ressaisir.",
+        security: enseignant,
+        parameters: [idSeance],
+        responses: {
+          200: json("MaParticipation"),
+          403: {
+            ...erreur,
+            description: "Un enseignant ne peut pas rejoindre",
+          },
+          404: {
+            ...erreur,
+            description: "Pas encore inscrit dans cette séance",
+          },
+        },
+      },
+    },
+    "/corrections/{idLancement}/reponses-a-corriger": {
+      get: {
+        tags: ["Corrections"],
+        summary: "Lister les réponses libres à corriger d'une question",
+        security: enseignant,
+        parameters: [idLancement],
+        responses: {
+          200: json("ReponsesACorriger"),
+          400: {
+            ...erreur,
+            description: "La question n'est pas à réponse libre",
+          },
+          403: {
+            ...erreur,
+            description: "Ni animateur de la séance, ni propriétaire du cours",
+          },
+          404: { ...erreur, description: "Question lancée introuvable" },
+        },
+      },
+    },
+    "/corrections/{idLancement}/corrections": {
+      post: {
+        tags: ["Corrections"],
+        summary: "Attribuer des points à une ou plusieurs réponses libres",
+        security: enseignant,
+        parameters: [idLancement],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["idsReponses", "points"],
+                properties: {
+                  idsReponses: {
+                    type: "array",
+                    items: { type: "integer", minimum: 1 },
+                    minItems: 1,
+                    maxItems: 500,
+                    example: [41, 44],
+                  },
+                  points: { type: "integer", minimum: 0, example: 1000 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: json("ResultatCorrection", "Réponses corrigées"),
+          400: {
+            ...erreur,
+            description:
+              "Points hors barème, réponses invalides, déjà corrigées ou non libres",
+          },
+          403: {
+            ...erreur,
+            description: "Ni animateur de la séance, ni propriétaire du cours",
+          },
+          404: { ...erreur, description: "Question lancée introuvable" },
         },
       },
     },
