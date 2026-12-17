@@ -176,6 +176,7 @@ const CoursEditeurPage = () => {
               onInserer={insererQuiz}
               onOuvrirQuiz={modifierQuiz}
               onReorganiser={(ordre) => mutationReorganiser.mutate(ordre)}
+              enregistrement={mutationReorganiser.status}
             />
           ) : (
             <div className="flex flex-wrap gap-6">

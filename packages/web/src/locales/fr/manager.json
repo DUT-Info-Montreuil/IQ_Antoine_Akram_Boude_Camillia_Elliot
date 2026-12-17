@@ -116,7 +116,17 @@
     "aideConnexion": "Votre session a peut-être expiré : reconnectez-vous, puis relancez l'import.",
     "aideReessayer": "Vérifiez votre connexion, puis relancez l'import. Rien n'a été enregistré.",
     "derouleRestaure": "Le déroulé a été remis dans son dernier état enregistré.",
-    "retourMesCours": "Retour à la liste de vos cours."
+    "retourMesCours": "Retour à la liste de vos cours.",
+    "aideDeroule": "Glissez une carte pour réorganiser le cours. Sur tablette, gardez le doigt appuyé dessus.",
+    "deplacerElement": "Déplacer : {{element}}",
+    "enregistrementOrdre": "Enregistrement…",
+    "ordreEnregistre": "Ordre enregistré",
+    "instructionsDeplacement": "Pour déplacer cet élément, appuyez sur Espace, déplacez-le avec les flèches, puis appuyez de nouveau sur Espace pour le poser. Échap annule.",
+    "annonceSaisie": "Vous déplacez {{element}}. Flèches pour le déplacer, Espace pour le poser, Échap pour annuler.",
+    "annonceSurvol": "{{element}} : position {{position}} sur {{total}}.",
+    "annonceHorsZone": "{{element}} n'est plus au-dessus du déroulé.",
+    "annoncePose": "{{element}} est maintenant en position {{position}} sur {{total}}.",
+    "annonceAnnule": "Déplacement annulé : {{element}} reste à sa place."
   },
   "seance": {
     "ouvrirQuiz": "Ouvrir un quiz",
