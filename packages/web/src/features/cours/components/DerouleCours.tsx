@@ -6,6 +6,7 @@ import {
   type DragEndEvent,
   DragOverlay,
   type DropAnimation,
+  type KeyboardCoordinateGetter,
   KeyboardSensor,
   MouseSensor,
   TouchSensor,
@@ -15,6 +16,7 @@ import {
 } from "@dnd-kit/core"
 import {
   arrayMove,
+  hasSortableData,
   rectSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
@@ -231,6 +233,54 @@ const ANIMATION_POSE: DropAnimation = {
   }),
 }
 
+/** Sens des flèches horizontales dans l'ordre du déroulé. */
+const SENS_FLECHE: Partial<Record<string, number>> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+}
+
+/**
+ * Au clavier, ← et → passent à la carte précédente ou suivante du déroulé,
+ * même sur une autre ligne (dnd-kit s'arrête au bout de la ligne). ↑ et ↓
+ * gardent le comportement de dnd-kit.
+ */
+const coordonneesClavier: KeyboardCoordinateGetter = (event, args) => {
+  const sens = SENS_FLECHE[event.code]
+  const { active, over, collisionRect, droppableRects, droppableContainers } =
+    args.context
+
+  if (!sens || !hasSortableData(active) || !collisionRect) {
+    return sortableKeyboardCoordinates(event, args)
+  }
+
+  event.preventDefault()
+
+  const indexActif = active.data.current.sortable.index
+  const indexActuel = hasSortableData(over)
+    ? over.data.current.sortable.index
+    : indexActif
+  const cible = droppableContainers
+    .getEnabled()
+    .find(
+      (entree) =>
+        hasSortableData(entree) &&
+        entree.data.current.sortable.index === indexActuel + sens,
+    )
+  const rect = cible ? droppableRects.get(cible.id) : undefined
+
+  if (!rect) {
+    return undefined
+  }
+
+  // Même calage que dnd-kit : après la carte saisie, on aligne sur son bord droit.
+  const apres = indexActuel + sens > indexActif
+
+  return {
+    x: apres ? rect.left - (collisionRect.width - rect.width) : rect.left,
+    y: apres ? rect.top - (collisionRect.height - rect.height) : rect.top,
+  }
+}
+
 interface ElementTriableProps {
   cle: string
   libelle: string
@@ -325,6 +375,8 @@ interface Props {
   onReorganiser: (ordre: ElementOrdre[]) => void
   /** État de l'enregistrement du dernier ordre (statut de la mutation). */
   enregistrement?: "idle" | "pending" | "success" | "error"
+  /** Moment où ce dernier enregistrement est parti (identifie la confirmation). */
+  enregistreLe?: number
 }
 
 /**
@@ -339,6 +391,7 @@ const DerouleCours = ({
   ordreInitial,
   onReorganiser,
   enregistrement = "idle",
+  enregistreLe = 0,
 }: Props) => {
   const pdf = usePdfDocument(fichier)
 
@@ -346,7 +399,9 @@ const DerouleCours = ({
   const [ordre, setOrdre] = useState<string[]>([])
   const [cleActive, setCleActive] = useState<string | null>(null)
   const [dernierePosee, setDernierePosee] = useState<string | null>(null)
-  const [confirmationExpiree, setConfirmationExpiree] = useState(false)
+  const [confirmationExpireePour, setConfirmationExpireePour] = useState<
+    number | null
+  >(null)
 
   const { t } = useTranslation()
   const mouvementReduit = useReducedMotion() ?? false
@@ -359,7 +414,7 @@ const DerouleCours = ({
       activationConstraint: { delay: 200, tolerance: 8 },
     }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
+      coordinateGetter: coordonneesClavier,
     }),
   )
 
@@ -375,7 +430,8 @@ const DerouleCours = ({
   }, [dernierePosee])
 
   // « Ordre enregistré » s'affiche un moment après chaque enregistrement.
-  const confirmation = enregistrement === "success" && !confirmationExpiree
+  const confirmation =
+    enregistrement === "success" && confirmationExpireePour !== enregistreLe
 
   useEffect(() => {
     if (enregistrement !== "success") {
@@ -383,12 +439,12 @@ const DerouleCours = ({
     }
 
     const minuteur = setTimeout(
-      () => setConfirmationExpiree(true),
+      () => setConfirmationExpireePour(enregistreLe),
       DUREE_CONFIRMATION_MS,
     )
 
     return () => clearTimeout(minuteur)
-  }, [enregistrement])
+  }, [enregistrement, enregistreLe])
 
   const nbPages = pdf.etat === "pret" ? pdf.document.numPages : 0
 
@@ -491,6 +547,18 @@ const DerouleCours = ({
       .map((element) => element.cle),
   ]
 
+  // Les quiz sont numérotés dans l'ordre affiché, comme pendant la présentation.
+  let numeroQuiz = 0
+
+  for (const cle of ordreAffiche) {
+    const element = elementsParCle.get(cle)
+
+    if (element?.type === "QUIZ") {
+      numeroQuiz += 1
+      elementsParCle.set(cle, { ...element, numero: numeroQuiz })
+    }
+  }
+
   /** « Page 3 » ou « Quiz 2 », pour les libellés et les annonces. */
   const nommer = (cle: UniqueIdentifier) => {
     const element = elementsParCle.get(String(cle))
@@ -580,7 +648,6 @@ const DerouleCours = ({
 
     setOrdre(nouvelOrdre)
     setDernierePosee(String(active.id))
-    setConfirmationExpiree(false)
     onReorganiser(
       nouvelOrdre.flatMap((cle): ElementOrdre[] => {
         const element = elementsParCle.get(cle)

@@ -47,11 +47,21 @@ const CoursEditeurPage = () => {
     enabled: Boolean(cours.data),
   })
 
+  const cleReorganiser = [...coursKeys.detail(idCours), "deroule"]
+
   const mutationReorganiser = useMutation({
+    mutationKey: cleReorganiser,
+    // Les déplacements partent l'un après l'autre : le serveur garde le dernier.
+    scope: { id: `deroule-${idCours}` },
     mutationFn: (ordre: ElementOrdre[]) => reorganiserDeroule(idCours, ordre),
-    // Seulement le détail du cours (exact) : sans ça, la clé du PDF, qui commence
-    // pareil, est rechargée aussi et toutes les pages se redessinent.
+    // On relit le cours après le dernier déplacement en attente seulement, pour
+    // ne pas ramener les cartes à un ordre intermédiaire. Et seulement le détail
+    // (exact) : la clé du PDF commence pareil et serait rechargée aussi.
     onSuccess: async () => {
+      if (queryClient.isMutating({ mutationKey: cleReorganiser }) > 1) {
+        return
+      }
+
       await queryClient.invalidateQueries({
         queryKey: coursKeys.detail(idCours),
         exact: true,
@@ -181,6 +191,7 @@ const CoursEditeurPage = () => {
               onOuvrirQuiz={modifierQuiz}
               onReorganiser={(ordre) => mutationReorganiser.mutate(ordre)}
               enregistrement={mutationReorganiser.status}
+              enregistreLe={mutationReorganiser.submittedAt}
             />
           ) : (
             <div className="flex flex-wrap gap-6">
