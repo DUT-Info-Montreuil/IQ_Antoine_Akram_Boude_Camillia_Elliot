@@ -74,36 +74,38 @@ export const identiteEtudiant = async (clientId: string, pseudo: string) => {
  * razzia:<clientId>, puis son pseudo d'origine.
  */
 export const obtenirMaParticipation = async (
-    idSeance: number,
-    session: { clientId: string; role: string },
+  idSeance: number,
+  session: { clientId: string; role: string },
 ) => {
   // Un enseignant ne peut pas rejoindre sa propre séance comme étudiant.
   if (session.role !== SESSION_ROLES.PLAYER) {
     throw forbidden("errors:game.managerCannotJoin")
   }
 
-  const [etudiant] = await getDb()
-      .select({
-        idUtilisateur: utilisateur.idUtilisateur,
-      })
-      .from(utilisateur)
-      .where(eq(utilisateur.login, `razzia:${session.clientId}`))
+  const etudiants = await getDb()
+    .select({
+      idUtilisateur: utilisateur.idUtilisateur,
+    })
+    .from(utilisateur)
+    .where(eq(utilisateur.login, `razzia:${session.clientId}`))
+  const etudiant = etudiants.at(0)
 
   if (!etudiant) {
     throw notFound("errors:seance.introuvable")
   }
 
-  const [inscription] = await getDb()
-      .select({
-        pseudo: participation.pseudo,
-      })
-      .from(participation)
-      .where(
-          and(
-              eq(participation.idSeance, idSeance),
-              eq(participation.idEtudiant, etudiant.idUtilisateur),
-          ),
-      )
+  const inscriptions = await getDb()
+    .select({
+      pseudo: participation.pseudo,
+    })
+    .from(participation)
+    .where(
+      and(
+        eq(participation.idSeance, idSeance),
+        eq(participation.idEtudiant, etudiant.idUtilisateur),
+      ),
+    )
+  const inscription = inscriptions.at(0)
 
   if (!inscription) {
     throw notFound("errors:seance.introuvable")
@@ -370,43 +372,6 @@ export const inscrire = async (
     ticket,
     dejaInscrit,
   }
-}
-
-/**
- * GET /api/seances/{id}/participants/moi (SCRUM-26, reconnexion) : pseudo
- * sous lequel la session est déjà inscrite à la séance, pour la rejoindre sans
- * repasser par le choix du pseudo (S1). 404 si elle n'y est pas inscrite (ou
- * si c'est l'enseignant), 404 ou 410 si la séance n'est plus ouverte.
- */
-export const participationCourante = async (
-  idSeance: number,
-  session: { clientId: string; role: string },
-) => {
-  await seanceJoignable(idSeance)
-
-  const lignes =
-    session.role === SESSION_ROLES.PLAYER
-      ? await getDb()
-          .select({ pseudo: participation.pseudo })
-          .from(participation)
-          .innerJoin(
-            utilisateur,
-            eq(utilisateur.idUtilisateur, participation.idEtudiant),
-          )
-          .where(
-            and(
-              eq(participation.idSeance, idSeance),
-              eq(utilisateur.login, `razzia:${session.clientId}`),
-            ),
-          )
-      : []
-  const ligne = lignes.at(0)
-
-  if (!ligne) {
-    throw notFound("errors:reponse.nonInscrit")
-  }
-
-  return { pseudo: ligne.pseudo }
 }
 
 const refuser = (socket: Socket, cle: string) => {
