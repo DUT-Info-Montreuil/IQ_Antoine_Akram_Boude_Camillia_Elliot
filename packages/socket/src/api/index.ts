@@ -1,6 +1,7 @@
 import { Hono } from "hono"
 import { accesRoutes } from "@razzia/socket/api/routes/acces"
 import { auth } from "@razzia/socket/api/routes/auth"
+import { correctionsRoutes } from "@razzia/socket/api/routes/corrections"
 import { coursRoutes } from "@razzia/socket/api/routes/cours"
 import { games } from "@razzia/socket/api/routes/games"
 import { media } from "@razzia/socket/api/routes/media"
@@ -19,6 +20,7 @@ const routes = new Hono()
   .route("/cours", coursRoutes)
   .route("/quiz", quizRoutes)
   .route("/seances", seancesRoutes)
+  .route("/corrections", correctionsRoutes)
   .route("/acces", accesRoutes)
 
 export const api = routes
