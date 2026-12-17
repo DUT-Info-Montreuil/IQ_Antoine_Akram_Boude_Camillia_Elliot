@@ -14,7 +14,10 @@ import type { SeanceTicketClaims, SessionRole } from "@razzia/common/types/auth"
 import type { Socket } from "@razzia/common/types/game/socket"
 import type { QuestionSaisie, QuizSaisie } from "@razzia/common/validators/quiz"
 import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
-import { caracteres } from "@razzia/common/validators/pseudo"
+import {
+  caracteres,
+  FILTRE_MOTS_INTERDITS_ACTIF,
+} from "@razzia/common/validators/pseudo"
 import { limiteurAcces } from "@razzia/socket/api/routes/acces"
 import { app } from "@razzia/socket/app"
 import { lireTicket, mintToken } from "@razzia/socket/services/auth"
@@ -371,7 +374,6 @@ describe("POST /api/seances/{id}/participants (CU 2.2, étapes 4 et 5)", () => {
   it.each([
     ["", "errors:participation.pseudoVide"],
     ["x".repeat(17), "errors:participation.pseudoTropLong"],
-    ["Gros Connard", "errors:participation.pseudoRefuse"],
     ["Ali​ce", "errors:participation.pseudoInvalide"],
     [42, "errors:participation.pseudoVide"],
   ])("répond 400 au pseudo %j", async (pseudo, cle) => {
@@ -665,8 +667,11 @@ describe("écran Razzia sur une partie de séance (POST /api/games/join)", () =>
     await joindre("a", "Alice")
 
     expect((await joindre("b", "alice")).statut).toBe(StatusCodes.CONFLICT)
+    // Filtre des mots interdits désactivé (SCRUM-164) : le pseudo passe.
     expect((await joindre("c", "Gros Connard")).corps.error).toBe(
-      "errors:participation.pseudoRefuse",
+      FILTRE_MOTS_INTERDITS_ACTIF
+        ? "errors:participation.pseudoRefuse"
+        : undefined,
     )
     expect((await joindre("d", "x".repeat(20))).corps.error).toBe(
       "errors:participation.pseudoTropLong",
@@ -682,5 +687,37 @@ describe("écran Razzia sur une partie de séance (POST /api/games/join)", () =>
     expect(await lignes("SELECT pseudo FROM participation")).toEqual([
       { pseudo: corps.username },
     ])
+  })
+})
+
+describe("GET /api/seances/{id}/participants/moi (SCRUM-165, reconnexion)", () => {
+  const moi = (token: string, idSeance = contexte.idSeance) =>
+    requete(`/seances/${idSeance}/participants/moi`, {
+      token,
+      methode: "GET",
+    })
+
+  it("renvoie le pseudo d'origine de la session déjà inscrite", async () => {
+    await rejoindre("alice", "Alice")
+
+    expect(await moi(await sessionEtudiant("alice"))).toEqual({
+      statut: StatusCodes.OK,
+      corps: { pseudo: "Alice" },
+    })
+  })
+
+  it("répond 404 à une session qui n'est pas inscrite, 403 à l'enseignant", async () => {
+    await rejoindre("alice", "Alice")
+
+    expect((await moi(await sessionEtudiant("bob"))).statut).toBe(
+      StatusCodes.NOT_FOUND,
+    )
+    expect((await moi(contexte.tokenAnimateur)).statut).toBe(
+      StatusCodes.FORBIDDEN,
+    )
+    expect(
+      (await moi(await sessionEtudiant("alice"), contexte.idSeance + 99))
+        .statut,
+    ).toBe(StatusCodes.NOT_FOUND)
   })
 })

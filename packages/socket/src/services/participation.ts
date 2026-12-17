@@ -67,6 +67,55 @@ export const identiteEtudiant = async (clientId: string, pseudo: string) => {
   return ligne.idUtilisateur
 }
 
+/**
+ * SCRUM-26 :
+ * retrouve la participation de l'étudiant connecté dans une séance.
+ * Le clientId du token permet de retrouver son compte provisoire
+ * razzia:<clientId>, puis son pseudo d'origine.
+ */
+export const obtenirMaParticipation = async (
+  idSeance: number,
+  session: { clientId: string; role: string },
+) => {
+  // Un enseignant ne peut pas rejoindre sa propre séance comme étudiant.
+  if (session.role !== SESSION_ROLES.PLAYER) {
+    throw forbidden("errors:game.managerCannotJoin")
+  }
+
+  const etudiants = await getDb()
+    .select({
+      idUtilisateur: utilisateur.idUtilisateur,
+    })
+    .from(utilisateur)
+    .where(eq(utilisateur.login, `razzia:${session.clientId}`))
+  const etudiant = etudiants.at(0)
+
+  if (!etudiant) {
+    throw notFound("errors:seance.introuvable")
+  }
+
+  const inscriptions = await getDb()
+    .select({
+      pseudo: participation.pseudo,
+    })
+    .from(participation)
+    .where(
+      and(
+        eq(participation.idSeance, idSeance),
+        eq(participation.idEtudiant, etudiant.idUtilisateur),
+      ),
+    )
+  const inscription = inscriptions.at(0)
+
+  if (!inscription) {
+    throw notFound("errors:seance.introuvable")
+  }
+
+  return {
+    pseudo: inscription.pseudo,
+  }
+}
+
 /** Titre du cours présenté dans la séance. */
 const titreDuCours = async (idSeance: number) => {
   const [ligne] = await getDb()

@@ -108,6 +108,28 @@ export const rejoindreSeance = async (idSeance: number, pseudo: string) => {
   }
 }
 
+/**
+ * Reconnexion (SCRUM-26) : pseudo sous lequel cette session est déjà inscrite
+ * à la séance, ou null (pas inscrite, ou réponse inattendue : on passe par S1).
+ */
+export const pseudoDejaInscrit = async (idSeance: number) => {
+  try {
+    const reponse = (await api.seances[":idSeance"].participants.moi.$get({
+      param: { idSeance: String(idSeance) },
+    })) as unknown as Response
+
+    if (!reponse.ok) {
+      return null
+    }
+
+    const corps = (await reponse.json()) as { pseudo?: string }
+
+    return corps.pseudo ?? null
+  } catch {
+    return null
+  }
+}
+
 /** Vrai si le serveur a gardé un autre pseudo que celui demandé (sans casse ni accents). */
 export const pseudoConserve = (demande: string, retenu: string) =>
   clePseudo(demande) !== clePseudo(retenu)

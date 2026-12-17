@@ -2,7 +2,8 @@ import { z } from "zod"
 
 /**
  * Pseudo d'un étudiant dans une séance (CU 2.2, RG-11) : 1 à 16 caractères,
- * unique dans la séance, refusé s'il contient un mot interdit.
+ * unique dans la séance, refusé s'il contient un mot interdit (si le filtre
+ * est actif).
  */
 export const PSEUDO_SEANCE = { MIN: 1, MAX: 16 } as const
 
@@ -17,6 +18,14 @@ const segmenteur = new Intl.Segmenter("fr", { granularity: "grapheme" })
  */
 export const caracteres = (texte: string) =>
   Array.from(segmenteur.segment(texte), ({ segment }) => segment)
+
+/**
+ * Filtre des mots interdits (cas d'erreur 5b du CU 2.2) désactivé en attendant
+ * la décision du client (SCRUM-164) : la liste et le contrôle restent en place,
+ * il suffit de repasser à true pour le réactiver, côté serveur comme client.
+ */
+// Typé boolean (et non false) : le contrôle reste valide quelle que soit sa valeur.
+export const FILTRE_MOTS_INTERDITS_ACTIF = false as boolean
 
 /**
  * Mots refusés dans un pseudo (cas d'erreur 5b du CU 2.2). Liste courte,
@@ -109,7 +118,8 @@ export const pseudoSeanceValidator = z
         "errors:participation.pseudoInvalide",
       )
       .refine(
-        (pseudo) => !contientMotInterdit(pseudo),
+        (pseudo) =>
+          !FILTRE_MOTS_INTERDITS_ACTIF || !contientMotInterdit(pseudo),
         "errors:participation.pseudoRefuse",
       ),
   )

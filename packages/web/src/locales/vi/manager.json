@@ -116,7 +116,16 @@
     "aideConnexion": "Your session may have expired: sign in again, then restart the upload.",
     "aideReessayer": "Check your connection, then restart the upload. Nothing was saved.",
     "derouleRestaure": "The outline was restored to its last saved state.",
-    "retourMesCours": "Back to your course list."
+    "retourMesCours": "Back to your course list.",
+    "aideDeroule": "Drag a card to reorder the course. On a tablet, press and hold it.",
+    "deplacerElement": "Move: {{element}}",
+    "ordreEnregistre": "Order saved",
+    "instructionsDeplacement": "To move this item, press Space, move it with the arrow keys, then press Space again to drop it. Escape cancels.",
+    "annonceSaisie": "You are moving {{element}}. Use the arrow keys to move it, Space to drop it, Escape to cancel.",
+    "annonceSurvol": "{{element}}: position {{position}} of {{total}}.",
+    "annonceHorsZone": "{{element}} is no longer over the outline.",
+    "annoncePose": "{{element}} is now at position {{position}} of {{total}}.",
+    "annonceAnnule": "Move cancelled: {{element}} stays where it was."
   },
   "seance": {
     "ouvrirQuiz": "Open a quiz",
