@@ -9,7 +9,10 @@ import { apiFactory } from "@razzia/socket/api/factory"
 import { requireManager, requireSession } from "@razzia/socket/api/middleware"
 import { i18nHook } from "@razzia/socket/api/validation"
 import { utilisateurCourant } from "@razzia/socket/services/cours"
-import { inscrire } from "@razzia/socket/services/participation"
+import {
+  inscrire,
+  participationCourante,
+} from "@razzia/socket/services/participation"
 import { ouvrirSeance, terminerSeance } from "@razzia/socket/services/seance"
 
 /** Routes des CU 2.1 et 2.2 (dossier de conception, Tableau 30). */
@@ -41,6 +44,22 @@ const routes = apiFactory
           await utilisateurCourant(),
         ),
       ),
+  )
+  // Reconnexion : pseudo de la session déjà inscrite, 404 sinon.
+  .get(
+    "/:idSeance/participants/moi",
+    requireSession,
+    zValidator("param", seanceParamsValidator, i18nHook),
+    async (c) => {
+      const { sub, role } = c.get("claims")
+
+      return c.json(
+        await participationCourante(c.req.valid("param").idSeance, {
+          clientId: sub,
+          role,
+        }),
+      )
+    },
   )
   // Étudiant (CU 2.2, étapes 4 et 5) : 201 inscrit, 200 déjà inscrit.
   .post(

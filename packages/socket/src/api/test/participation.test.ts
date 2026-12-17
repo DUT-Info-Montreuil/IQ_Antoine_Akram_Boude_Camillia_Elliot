@@ -689,3 +689,35 @@ describe("écran Razzia sur une partie de séance (POST /api/games/join)", () =>
     ])
   })
 })
+
+describe("GET /api/seances/{id}/participants/moi (SCRUM-165, reconnexion)", () => {
+  const moi = async (token: string, idSeance = contexte.idSeance) =>
+    requete(`/seances/${idSeance}/participants/moi`, {
+      token,
+      methode: "GET",
+    })
+
+  it("renvoie le pseudo d'origine de la session déjà inscrite", async () => {
+    await rejoindre("alice", "Alice")
+
+    expect(await moi(await sessionEtudiant("alice"))).toEqual({
+      statut: StatusCodes.OK,
+      corps: { pseudo: "Alice" },
+    })
+  })
+
+  it("répond 404 à une session qui n'est pas inscrite, et à l'enseignant", async () => {
+    await rejoindre("alice", "Alice")
+
+    expect((await moi(await sessionEtudiant("bob"))).statut).toBe(
+      StatusCodes.NOT_FOUND,
+    )
+    expect((await moi(contexte.tokenAnimateur)).statut).toBe(
+      StatusCodes.NOT_FOUND,
+    )
+    expect(
+      (await moi(await sessionEtudiant("alice"), contexte.idSeance + 99))
+        .statut,
+    ).toBe(StatusCodes.NOT_FOUND)
+  })
+})
