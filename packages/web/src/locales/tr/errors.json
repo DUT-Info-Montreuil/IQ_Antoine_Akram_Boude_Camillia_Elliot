@@ -23,7 +23,14 @@
     "introuvable": "Session not found: reopen the presentation",
     "terminee": "This session has ended",
     "nonAutorise": "Only the session host can open its quizzes",
-    "ouvertureImpossible": "Unable to open the quiz, try again"
+    "ouvertureImpossible": "Unable to open the quiz, try again",
+    "codeInconnu": "This code does not match any ongoing session",
+    "codeInvalide": "The session code has 6 digits",
+    "ticketDejaUtilise": "This sign-in link was already used: enter the code again",
+    "rejoindreImpossible": "Unable to join the session, please try again",
+    "tropDeTentatives": "Too many wrong codes: please wait a minute",
+    "lancementImpossible": "The question could not be started: click Next to try again",
+    "finQuizImpossible": "Unable to end the quiz, try again"
   },
   "api": {
     "notFound": "İstenen kaynak mevcut değil",
@@ -148,10 +155,19 @@
     "tropDExpressions": "A question has at most 10 expressions",
     "expressionVide": "The expression cannot be empty",
     "expressionInvalide": "Invalid regular expression",
+    "expressionNonSupportee": "This syntax is not supported: no (?=…), (?!…), (?<=…), (?<!…) or \\1",
+    "testExpressionEchoue": "Testing the expressions failed, please try again",
     "delaiHorsLimites": "The reading delay must be between {{delaiMin}} and {{delaiMax}} seconds",
     "categorieTropLongue": "The category is at most {{categorieMax}} characters",
     "noteTropLongue": "The note is at most {{noteMax}} characters",
     "mediaInvalide": "Invalid media address: upload a file or paste an https:// address",
     "aucuneQuestionJouable": "This quiz has no MCQ: the session engine cannot play the other types yet"
+  },
+  "participation": {
+    "pseudoPris": "This nickname is already taken in the session",
+    "pseudoVide": "Choose a nickname",
+    "pseudoTropLong": "The nickname cannot exceed 16 characters",
+    "pseudoInvalide": "The nickname contains characters that are not allowed",
+    "pseudoRefuse": "This nickname is not allowed, choose another one"
   }
 }

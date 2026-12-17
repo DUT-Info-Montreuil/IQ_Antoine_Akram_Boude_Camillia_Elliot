@@ -9,6 +9,7 @@ import type {
   GameSettings,
   GameUpdateQuestion,
   Player,
+  QuestionClose,
   QuizzMode,
 } from "@razzia/common/types/game"
 import type { Status, StatusDataMap } from "@razzia/common/types/game/status"
@@ -57,6 +58,9 @@ export interface ServerToClientEvents {
     total: number
   }) => void
   [EVENTS.GAME.PLAYER_ANSWER]: (_count: number) => void
+  [EVENTS.GAME.QUESTION_CLOSED]: (_data: QuestionClose) => void
+  /** IQ (SCRUM-37) : le quiz est fini, l'étudiant reste dans la séance. */
+  [EVENTS.GAME.QUIZ_ENDED]: (_data: { idSeance: number }) => void
 
   // Player events
   [EVENTS.PLAYER.SUCCESS_RECONNECT]: (_data: {
@@ -67,6 +71,12 @@ export interface ServerToClientEvents {
     currentQuestion: GameUpdateQuestion | null
   }) => void
   [EVENTS.PLAYER.UPDATE_LEADERBOARD]: (_data: { leaderboard: Player[] }) => void
+  /** IQ (CU 2.2) : inscrit à la séance ; il rejoindra le prochain quiz ouvert. */
+  [EVENTS.PLAYER.SEANCE_JOINED]: (_data: {
+    idSeance: number
+    pseudo: string
+    titreCours: string
+  }) => void
 
   // Manager events
   [EVENTS.MANAGER.SUCCESS_RECONNECT]: (_data: {
@@ -101,6 +111,11 @@ export interface ServerToClientEvents {
     inviteCode: string
     /** Questions RELIER et LIBRE que le moteur ne joue pas encore. */
     questionsIgnorees: number
+  }) => void
+  /** IQ (SCRUM-37) : quiz terminé ; l'enseignant revient à sa présentation. */
+  [EVENTS.MANAGER.QUIZ_ENDED]: (_data: {
+    idSeance: number
+    gameId: string
   }) => void
 }
 

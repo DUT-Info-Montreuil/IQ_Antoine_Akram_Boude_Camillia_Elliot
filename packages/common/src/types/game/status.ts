@@ -14,6 +14,8 @@ export const STATUS = {
   SHOW_RESULT: "SHOW_RESULT",
   SHOW_RESPONSES: "SHOW_RESPONSES",
   SHOW_LEADERBOARD: "SHOW_LEADERBOARD",
+  // IQ (SCRUM-33) : bonne réponse et répartition des réponses (écran E5b).
+  SHOW_STATS: "SHOW_STATS",
   FINISHED: "FINISHED",
   SUMMARY: "SUMMARY",
   WAIT: "WAIT",
@@ -36,7 +38,6 @@ export interface CommonStatusDataMap {
   SELECT_ANSWER: {
     question: string
     answers: string[]
-    correctAnswersCount: number
     media?: QuestionMedia
     time: number
     totalPlayer: number
@@ -55,10 +56,20 @@ export interface CommonStatusDataMap {
   WAIT: { text: string }
   FINISHED: {
     subject: string
-    top: Array<Pick<Player, "username" | "points">>
+    /** IQ (E6) : places 1 à 9 du classement final. */
+    top: FinishedTopEntry[]
     rank?: number
+    /** IQ (SCRUM-37) : « afficher le classement » décoché dans E4, top vide. */
+    classementMasque?: boolean
   }
   SUMMARY: { subject: string; totalPlayers: number; totalQuestions: number }
+}
+
+/** IQ (E6) : une place du classement final, avec le rang d'avant la dernière question. */
+export type FinishedTopEntry = Pick<Player, "username" | "points"> & {
+  rank: number
+  /** Absent si le joueur ne figurait pas dans le classement précédent. */
+  oldRank?: number
 }
 
 interface ManagerExtraStatus {
@@ -74,6 +85,26 @@ interface ManagerExtraStatus {
     note?: string
   }
   SHOW_LEADERBOARD: { oldLeaderboard: Player[]; leaderboard: Player[] }
+  /**
+   * IQ (SCRUM-33) : statistiques d'une question de séance, lues en base après
+   * la clôture. Anonymes : aucun nom d'étudiant.
+   */
+  SHOW_STATS: {
+    question: string
+    answers: string[]
+    solutions: number[]
+    media?: QuestionMedia
+    type: QuestionType
+    note?: string
+    /** Nombre de réponses qui cochent chaque proposition (même ordre que answers). */
+    repartition: number[]
+    /** Part des réponses qui cochent chaque proposition, en % arrondi. */
+    pourcentages: number[]
+    /** Réponses enregistrées pour la question (une réponse vide compte). */
+    totalReponses: number
+    /** Joueurs de la partie à la clôture. */
+    totalJoueurs: number
+  }
 }
 
 export type PlayerStatusDataMap = CommonStatusDataMap

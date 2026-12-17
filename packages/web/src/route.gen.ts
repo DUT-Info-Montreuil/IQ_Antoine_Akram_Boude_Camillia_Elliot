@@ -15,6 +15,7 @@ import { Route as ManagerConfigRouteImport } from './pages/manager/config'
 import { Route as ManagerCoursLayoutRouteImport } from './pages/manager/cours/layout'
 import { Route as ManagerQuizzLayoutRouteImport } from './pages/manager/quizz/layout'
 import { Route as PartyGameIdRouteImport } from './pages/party/$gameId'
+import { Route as SeanceIdSeanceRouteImport } from './pages/seance/$idSeance'
 import { Route as authManagerIndexRouteImport } from './pages/(auth)/manager/index'
 import { Route as ManagerCoursIndexRouteImport } from './pages/manager/cours/index'
 import { Route as ManagerCoursCoursIdRouteImport } from './pages/manager/cours/$coursId'
@@ -51,6 +52,11 @@ const ManagerQuizzLayoutRoute = ManagerQuizzLayoutRouteImport.update({
 const PartyGameIdRoute = PartyGameIdRouteImport.update({
   id: '/party/$gameId',
   path: '/party/$gameId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SeanceIdSeanceRoute = SeanceIdSeanceRouteImport.update({
+  id: '/seance/$idSeance',
+  path: '/seance/$idSeance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const authManagerIndexRoute = authManagerIndexRouteImport.update({
@@ -101,6 +107,7 @@ export interface FileRoutesByFullPath {
   '/manager/quizz': typeof ManagerQuizzLayoutRouteWithChildren
   '/manager/config': typeof ManagerConfigRoute
   '/party/$gameId': typeof PartyGameIdRoute
+  '/seance/$idSeance': typeof SeanceIdSeanceRoute
   '/manager/cours/$coursId': typeof ManagerCoursCoursIdRoute
   '/manager/quizz/$quizzId': typeof ManagerQuizzQuizzIdRoute
   '/party/manager/$gameId': typeof PartyManagerGameIdRoute
@@ -113,6 +120,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/manager/config': typeof ManagerConfigRoute
   '/party/$gameId': typeof PartyGameIdRoute
+  '/seance/$idSeance': typeof SeanceIdSeanceRoute
   '/': typeof authIndexRoute
   '/manager/cours/$coursId': typeof ManagerCoursCoursIdRoute
   '/manager/quizz/$quizzId': typeof ManagerQuizzQuizzIdRoute
@@ -130,6 +138,7 @@ export interface FileRoutesById {
   '/manager/quizz': typeof ManagerQuizzLayoutRouteWithChildren
   '/manager/config': typeof ManagerConfigRoute
   '/party/$gameId': typeof PartyGameIdRoute
+  '/seance/$idSeance': typeof SeanceIdSeanceRoute
   '/(auth)/': typeof authIndexRoute
   '/manager/cours/$coursId': typeof ManagerCoursCoursIdRoute
   '/manager/quizz/$quizzId': typeof ManagerQuizzQuizzIdRoute
@@ -148,6 +157,7 @@ export interface FileRouteTypes {
     | '/manager/quizz'
     | '/manager/config'
     | '/party/$gameId'
+    | '/seance/$idSeance'
     | '/manager/cours/$coursId'
     | '/manager/quizz/$quizzId'
     | '/party/manager/$gameId'
@@ -160,6 +170,7 @@ export interface FileRouteTypes {
   to:
     | '/manager/config'
     | '/party/$gameId'
+    | '/seance/$idSeance'
     | '/'
     | '/manager/cours/$coursId'
     | '/manager/quizz/$quizzId'
@@ -176,6 +187,7 @@ export interface FileRouteTypes {
     | '/manager/quizz'
     | '/manager/config'
     | '/party/$gameId'
+    | '/seance/$idSeance'
     | '/(auth)/'
     | '/manager/cours/$coursId'
     | '/manager/quizz/$quizzId'
@@ -193,6 +205,7 @@ export interface RootRouteChildren {
   ManagerQuizzLayoutRoute: typeof ManagerQuizzLayoutRouteWithChildren
   ManagerConfigRoute: typeof ManagerConfigRoute
   PartyGameIdRoute: typeof PartyGameIdRoute
+  SeanceIdSeanceRoute: typeof SeanceIdSeanceRoute
   PartyManagerGameIdRoute: typeof PartyManagerGameIdRoute
 }
 
@@ -238,6 +251,13 @@ declare module '@tanstack/react-router' {
       path: '/party/$gameId'
       fullPath: '/party/$gameId'
       preLoaderRoute: typeof PartyGameIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/seance/$idSeance': {
+      id: '/seance/$idSeance'
+      path: '/seance/$idSeance'
+      fullPath: '/seance/$idSeance'
+      preLoaderRoute: typeof SeanceIdSeanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/(auth)/manager/': {
@@ -349,6 +369,7 @@ const rootRouteChildren: RootRouteChildren = {
   ManagerQuizzLayoutRoute: ManagerQuizzLayoutRouteWithChildren,
   ManagerConfigRoute: ManagerConfigRoute,
   PartyGameIdRoute: PartyGameIdRoute,
+  SeanceIdSeanceRoute: SeanceIdSeanceRoute,
   PartyManagerGameIdRoute: PartyManagerGameIdRoute,
 }
 export const routeTree = rootRouteImport

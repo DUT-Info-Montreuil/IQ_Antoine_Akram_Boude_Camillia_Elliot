@@ -1,7 +1,15 @@
 import type { AddressInfo } from "net"
 import { createAdaptorServer } from "@hono/node-server"
 import { io as connect, type Socket as ClientSocket } from "socket.io-client"
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import type { SessionRole } from "@razzia/common/types/auth"
 import type {
   ClientToServerEvents,
@@ -10,7 +18,11 @@ import type {
 } from "@razzia/common/types/game/socket"
 import { EVENTS, SESSION_ROLES } from "@razzia/common/constants"
 import { app, createSocketServer } from "@razzia/socket/app"
-import { mintJoinTicket, mintToken } from "@razzia/socket/services/auth"
+import {
+  mintJoinTicket,
+  mintSeanceTicket,
+  mintToken,
+} from "@razzia/socket/services/auth"
 import Game from "@razzia/socket/services/game"
 import Registry from "@razzia/socket/services/registry"
 import { createQuestion, createQuizz } from "@razzia/socket/test/fixtures"
@@ -463,6 +475,82 @@ describe("game socket handlers", () => {
       expect(await reset).toBe(message)
     },
   )
+})
+
+describe("closing a question (IQ, SCRUM-31)", () => {
+  const spyClose = (game: Game) => {
+    const spy = vi.spyOn(game, "cloreQuestion")
+    const called = new Promise<void>((resolve) => {
+      spy.mockImplementation(() => {
+        resolve()
+
+        return true
+      })
+    })
+
+    return { spy, called }
+  }
+
+  it("lets the manager of the game close the current question", async () => {
+    const { game, manager } = await createGame()
+    const { spy, called } = spyClose(game)
+
+    manager.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: game.gameId })
+    await called
+
+    expect(spy).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["a player", "alice", SESSION_ROLES.PLAYER],
+    ["another manager", "other", SESSION_ROLES.MANAGER],
+  ] as const)("refuses %s", async (_qui, clientId, role) => {
+    const { game } = await createGame()
+    const close = vi.spyOn(game, "cloreQuestion")
+    const client = await connectAs(clientId, role)
+    const refused = waitFor(client, EVENTS.GAME.ERROR_MESSAGE)
+
+    client.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: game.gameId })
+
+    expect(await refused).toBe("errors:auth.unauthorized")
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it("rejects a request without a game id", async () => {
+    const client = await connectAs("manager", SESSION_ROLES.MANAGER)
+    const refused = waitFor(client, EVENTS.GAME.ERROR_MESSAGE)
+
+    client.emit(EVENTS.MANAGER.CLOSE_QUESTION, { gameId: "" })
+
+    expect(await refused).toBe("errors:invalidRequest")
+  })
+})
+
+describe("player:login with a session ticket (IQ, CU 2.2)", () => {
+  it("routes a session ticket to the session, not to a Razzia game", async () => {
+    const player = await connectAs("alice")
+    const reset = waitFor(player, EVENTS.GAME.RESET)
+    const { ticket } = await mintSeanceTicket({
+      sub: "alice",
+      idSeance: 404,
+      idParticipation: 1,
+      pseudo: "Alice",
+    })
+
+    player.emit(EVENTS.PLAYER.LOGIN, { ticket })
+
+    // No session 404 is open on this server.
+    expect(await reset).toBe("errors:seance.terminee")
+  })
+
+  it("still rejects a forged ticket", async () => {
+    const player = await connectAs("alice")
+    const reset = waitFor(player, EVENTS.GAME.RESET)
+
+    player.emit(EVENTS.PLAYER.LOGIN, { ticket: "not.a.ticket" })
+
+    expect(await reset).toBe("errors:auth.joinTicketInvalid")
+  })
 })
 
 describe("socket payload validation", () => {

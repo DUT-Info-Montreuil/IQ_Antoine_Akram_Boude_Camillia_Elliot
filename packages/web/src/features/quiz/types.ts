@@ -32,6 +32,16 @@ export interface ExpressionSaisie {
   points: number
 }
 
+/** Résultat de POST /api/quiz/expressions/test pour un exemple (tableau 39). */
+export interface ResultatTestExpression {
+  texte: string
+  reconnu: boolean
+}
+
+export interface ReponseTestExpression {
+  resultats: ResultatTestExpression[]
+}
+
 export interface MediaQuestion {
   type: TypeMedia
   url: string

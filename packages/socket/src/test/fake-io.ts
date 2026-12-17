@@ -17,9 +17,12 @@ export const createFakeIo = () => {
   const emitted: Emitted[] = []
   const disconnected: string[] = []
 
-  const emitter = (room: string) => ({
+  // Comme Socket.IO, `to` accepte une salle ou une liste de salles.
+  const emitter = (rooms: string | string[]) => ({
     emit: (event: string, data?: unknown) => {
-      emitted.push({ room, event, data })
+      for (const room of [rooms].flat()) {
+        emitted.push({ room, event, data })
+      }
 
       return true
     },

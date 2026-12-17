@@ -3,9 +3,26 @@ import type {
   ESTIMATION_INPUT_MODES,
   MEDIA_TYPES,
   QUESTION_TYPES,
+  MODES_AFFICHAGE,
   QUIZZ_MODES,
+  RAISONS_CLOTURE,
   SCORING_MODES,
 } from "@razzia/common/constants"
+
+/** IQ (SCRUM-31) : raison de la clôture d'une question. */
+export type RaisonCloture =
+  (typeof RAISONS_CLOTURE)[keyof typeof RAISONS_CLOTURE]
+
+/** IQ (SCRUM-33) : mode d'affichage après une question. */
+export type ModeAffichage =
+  (typeof MODES_AFFICHAGE)[keyof typeof MODES_AFFICHAGE]
+
+/** IQ (SCRUM-31) : charge utile de game:questionClosed. */
+export interface QuestionClose {
+  /** Numéro de la question dans le quiz, à partir de 1. */
+  question: number
+  raison: RaisonCloture
+}
 
 export type QuizzMode = (typeof QUIZZ_MODES)[keyof typeof QUIZZ_MODES]
 
@@ -37,6 +54,11 @@ export interface Player {
   username: string
   points: number
   streak: number
+  /**
+   * IQ (SCRUM-32) : temps de réponse cumulé sur le quiz (ms), pour départager
+   * les ex æquo. Une question sans réponse compte toute sa durée.
+   */
+  tempsCumuleMs?: number
 }
 
 export interface Answer {
@@ -45,6 +67,8 @@ export interface Answer {
   points: number
   /** IQ : `points` vient de ScoreService (barème et rapidité du dossier), à garder tel quel. */
   pointsFixes?: boolean
+  /** IQ (SCRUM-32) : temps mis à répondre (ms), mesuré par le serveur. */
+  tempsReponseMs?: number
 }
 
 export type QuestionMediaType =

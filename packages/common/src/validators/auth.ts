@@ -25,6 +25,18 @@ export const joinTicketClaimsValidator = z.object({
   exp: z.number(),
 })
 
+/** IQ (CU 2.2) : ticket de séance, voir SeanceTicketClaims. */
+export const seanceTicketClaimsValidator = z.object({
+  typ: z.literal("seance"),
+  sub: z.string().min(1),
+  idSeance: z.number().int().positive(),
+  idParticipation: z.number().int().positive(),
+  pseudo: z.string().min(1),
+  jti: z.string().min(1),
+  iat: z.number(),
+  exp: z.number(),
+})
+
 export const managerLoginValidator = z.object({
   password: z.string().min(1, "errors:manager.invalidPassword"),
 })

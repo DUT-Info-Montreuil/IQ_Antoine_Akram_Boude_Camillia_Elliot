@@ -1,12 +1,17 @@
 import { v7 as uuid } from "uuid"
 import type {
   GameSettings,
+  ModeAffichage,
   Player,
   Quizz,
   QuizzMode,
 } from "@razzia/common/types/game"
 import type { Server, Socket } from "@razzia/common/types/game/socket"
-import { createDefaultGameSettings, EVENTS } from "@razzia/common/constants"
+import {
+  createDefaultGameSettings,
+  EVENTS,
+  RAISONS_CLOTURE,
+} from "@razzia/common/constants"
 import {
   STATUS,
   type Status,
@@ -17,7 +22,9 @@ import { CooldownTimer } from "@razzia/socket/services/game/cooldown-timer"
 import { PlayerManager } from "@razzia/socket/services/game/player-manager"
 import {
   type CrochetsQuestion,
+  type ReponseNotee,
   RoundManager,
+  type StatutEnvoye,
 } from "@razzia/socket/services/game/round-manager"
 import Registry from "@razzia/socket/services/registry"
 import { createInviteCode } from "@razzia/socket/utils/game"
@@ -36,6 +43,7 @@ class Game {
 
   private _settings: GameSettings = createDefaultGameSettings()
   private _locked = false
+  private avanceManuelle = false
 
   private readonly io: Server
   private readonly _manager: {
@@ -48,18 +56,9 @@ class Game {
   private readonly cooldown: CooldownTimer
   private managerGraceTimer: NodeJS.Timeout | null = null
 
-  private lastBroadcastStatus: {
-    name: Status
-    data: StatusDataMap[Status]
-  } | null = null
-  private managerStatus: {
-    name: Status
-    data: StatusDataMap[Status]
-  } | null = null
-  private playerStatus = new Map<
-    string,
-    { name: Status; data: StatusDataMap[Status] }
-  >()
+  private lastBroadcastStatus: StatutEnvoye | null = null
+  private managerStatus: StatutEnvoye | null = null
+  private playerStatus = new Map<string, StatutEnvoye>()
 
   // IQ : `inviteCode` impose le code de la séance, commun à tous ses quiz.
   // Quatrième paramètre optionnel plutôt qu'un objet : les appels Razzia restent inchangés.
@@ -140,7 +139,23 @@ class Game {
 
     this._settings = { ...this._settings, ...settings }
 
+    if (this.avanceManuelle) {
+      this._settings.autoAdvance = {
+        ...this._settings.autoAdvance,
+        enable: false,
+      }
+    }
+
     return true
+  }
+
+  /**
+   * IQ (SCRUM-27) : en séance, l'enseignant lance chaque question (« Suivant ») :
+   * l'avance automatique de Razzia reste coupée, même si un réglage la demande.
+   */
+  imposerAvanceManuelle() {
+    this.avanceManuelle = true
+    this.updateSettings({})
   }
 
   get locked(): boolean {
@@ -155,7 +170,7 @@ class Game {
   // ── Status broadcasting ──────────────────────────────────────────────────
 
   private broadcastStatus<T extends Status>(status: T, data: StatusDataMap[T]) {
-    const statusData = { name: status, data }
+    const statusData = { name: status, data } as StatutEnvoye
     this.lastBroadcastStatus = statusData
     this.io.to(this.gameId).emit(EVENTS.GAME.STATUS, statusData)
   }
@@ -165,7 +180,7 @@ class Game {
     status: T,
     data: StatusDataMap[T],
   ) {
-    const statusData = { name: status, data }
+    const statusData = { name: status, data } as StatutEnvoye
 
     if (this._manager.id === target) {
       this.managerStatus = statusData
@@ -186,18 +201,59 @@ class Game {
     if (this._settings.generatedUsernames) {
       const taken = this.playerManager.getAll().map((player) => player.username)
 
-      return this.playerManager.join(socket, createNickname(taken))
+      return this.rattraper(
+        socket,
+        this.playerManager.join(socket, createNickname(taken)),
+      )
     }
 
     if (!username) {
       return "errors:auth.usernameTooShort"
     }
 
-    return this.playerManager.join(socket, username)
+    return this.rattraper(socket, this.playerManager.join(socket, username))
+  }
+
+  /**
+   * IQ (CU 2.2) : inscrit un participant de la séance sous son pseudo de séance,
+   * même si le quiz génère des pseudos. Refusé seulement si le quiz est verrouillé.
+   */
+  inscrireParticipant(socket: Socket, pseudo: string): string | null {
+    if (this._locked) {
+      return "errors:game.locked"
+    }
+
+    return this.rattraper(socket, this.playerManager.join(socket, pseudo))
+  }
+
+  /**
+   * IQ (SCRUM-27) : un joueur arrivé quiz lancé (code rappelé à l'écran) reçoit
+   * tout de suite la question en cours avec le temps restant, au lieu
+   * d'attendre la question suivante sur un écran vide.
+   */
+  private rattraper(socket: Socket, erreur: string | null): string | null {
+    if (erreur || !this.started) {
+      return erreur
+    }
+
+    const info = this.round.getReconnectInfo()
+    const status = this.round.statutPourArrivant(this.lastBroadcastStatus) ?? {
+      name: STATUS.WAIT,
+      data: { text: "game:attenteSuite" },
+    }
+
+    if (info) {
+      socket.emit(EVENTS.GAME.UPDATE_QUESTION, info)
+    }
+
+    // Sans le garder comme statut du joueur : ce n'est qu'un rattrapage.
+    socket.emit(EVENTS.GAME.STATUS, status)
+
+    return null
   }
 
   dispose() {
-    this.round.clearAutoAdvance()
+    this.round.stop()
     this.cooldown.abort()
     this.cancelManagerGrace()
   }
@@ -255,23 +311,17 @@ class Game {
       this.io.in(previousSocketId).disconnectSockets(true)
     }
 
-    const status = (() => {
-      if (this.managerStatus) {
-        return this.managerStatus
-      }
-
-      if (this.lastBroadcastStatus) {
-        return this.lastBroadcastStatus
-      }
-
-      return {
-        name: STATUS.SHOW_ROOM,
-        data: {
-          text: "game:waitingForPlayers",
-          inviteCode: this.inviteCode,
-        },
-      }
-    })()
+    // IQ (SCRUM-27) : temps restant de la question en cours, pas sa durée complète.
+    const status = this.round.statutPourArrivant(
+      this.managerStatus ?? this.lastBroadcastStatus,
+      false,
+    ) ?? {
+      name: STATUS.SHOW_ROOM,
+      data: {
+        text: "game:waitingForPlayers",
+        inviteCode: this.inviteCode,
+      },
+    }
 
     socket.emit(EVENTS.MANAGER.SUCCESS_RECONNECT, {
       gameId: this.gameId,
@@ -283,6 +333,19 @@ class Game {
       players: this.playerManager.getAll(),
     })
     socket.emit(EVENTS.GAME.TOTAL_PLAYERS, this.playerManager.joinedCount())
+
+    // IQ (SCRUM-27) : le compteur de réponses reçues reprend où il en était.
+    if (this.round.acceptsAnswers()) {
+      socket.emit(EVENTS.GAME.PLAYER_ANSWER, this.round.nbReponses())
+    }
+
+    // IQ (SCRUM-27) : une ouverture en échec attend toujours sa relance.
+    if (this.round.attendRelance()) {
+      socket.emit(
+        EVENTS.GAME.ERROR_MESSAGE,
+        "errors:seance.lancementImpossible",
+      )
+    }
 
     registry.reactivateGame(this.gameId)
     console.log(`Manager reconnected to game ${this.inviteCode}`)
@@ -309,11 +372,12 @@ class Game {
       this.io.in(oldSocketId).disconnectSockets(true)
     }
 
-    const status = this.playerStatus.get(oldSocketId) ??
-      this.lastBroadcastStatus ?? {
-        name: STATUS.WAIT,
-        data: { text: "game:waitingForPlayers" },
-      }
+    const status = this.round.statutPourArrivant(
+      this.playerStatus.get(oldSocketId) ?? this.lastBroadcastStatus,
+    ) ?? {
+      name: STATUS.WAIT,
+      data: { text: "game:waitingForPlayers" },
+    }
 
     const oldStatus = this.playerStatus.get(oldSocketId)
 
@@ -393,8 +457,8 @@ class Game {
     await this.round.start(socket)
   }
 
-  selectAnswer(socket: Socket, answerIds: number[], pointsFixes?: number) {
-    this.round.selectAnswer(socket, answerIds, pointsFixes)
+  selectAnswer(socket: Socket, answerIds: number[], fixe?: ReponseNotee) {
+    this.round.selectAnswer(socket, answerIds, fixe)
   }
 
   /** IQ : vrai pendant la fenêtre de réponse d'une question. */
@@ -407,8 +471,23 @@ class Game {
     this.round.setCrochets(crochets)
   }
 
+  /** IQ (SCRUM-37) : podium de fin de quiz selon « afficher le classement » (E4). */
+  definirClassementFinal(afficher: boolean) {
+    this.round.setClassementFinal(afficher)
+  }
+
+  /** IQ (SCRUM-33) : affichage après question réglé dans le quiz (E4). */
+  definirAffichage(mode: ModeAffichage) {
+    this.round.setAffichage(mode)
+  }
+
   advance() {
     this.round.advance()
+  }
+
+  /** IQ (SCRUM-31) : clôture anticipée ; false si aucune question ne prend de réponse. */
+  cloreQuestion(): boolean {
+    return this.round.cloreQuestion(RAISONS_CLOTURE.ENSEIGNANT)
   }
 }
 

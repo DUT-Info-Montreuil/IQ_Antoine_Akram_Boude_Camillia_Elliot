@@ -23,7 +23,14 @@
     "introuvable": "Séance introuvable : rouvrez la présentation",
     "terminee": "Cette séance est terminée",
     "nonAutorise": "Seul l’animateur de la séance peut ouvrir ses quiz",
-    "ouvertureImpossible": "Impossible d’ouvrir le quiz, réessayez"
+    "ouvertureImpossible": "Impossible d’ouvrir le quiz, réessayez",
+    "codeInconnu": "Ce code ne correspond à aucune séance en cours",
+    "codeInvalide": "Le code de séance comporte 6 chiffres",
+    "ticketDejaUtilise": "Ce lien de connexion a déjà servi : saisissez à nouveau le code",
+    "rejoindreImpossible": "Impossible de rejoindre la séance, réessayez",
+    "tropDeTentatives": "Trop de codes incorrects : patientez une minute",
+    "lancementImpossible": "Impossible de lancer la question : cliquez sur « Suivant » pour réessayer",
+    "finQuizImpossible": "Impossible de terminer le quiz, réessayez"
   },
   "api": {
     "notFound": "La ressource demandée n'existe pas",
@@ -148,10 +155,19 @@
     "tropDExpressions": "Une question compte au plus 10 expressions",
     "expressionVide": "L'expression ne peut pas être vide",
     "expressionInvalide": "Expression régulière invalide",
+    "expressionNonSupportee": "Cette syntaxe n'est pas acceptée : pas de (?=…), (?!…), (?<=…), (?<!…) ni de \\1",
+    "testExpressionEchoue": "Le test des expressions a échoué, réessayez",
     "delaiHorsLimites": "Le délai de lecture doit être compris entre {{delaiMin}} et {{delaiMax}} secondes",
     "categorieTropLongue": "La catégorie fait au plus {{categorieMax}} caractères",
     "noteTropLongue": "La note fait au plus {{noteMax}} caractères",
     "mediaInvalide": "Adresse de média invalide : importez un fichier ou collez une adresse https://",
     "aucuneQuestionJouable": "Ce quiz ne contient pas de QCM : le moteur de séance ne sait pas encore jouer les autres types"
+  },
+  "participation": {
+    "pseudoPris": "Ce pseudo est déjà pris dans la séance",
+    "pseudoVide": "Choisissez un pseudo",
+    "pseudoTropLong": "Le pseudo ne peut pas dépasser 16 caractères",
+    "pseudoInvalide": "Le pseudo contient des caractères non autorisés",
+    "pseudoRefuse": "Ce pseudo n’est pas autorisé, choisissez-en un autre"
   }
 }

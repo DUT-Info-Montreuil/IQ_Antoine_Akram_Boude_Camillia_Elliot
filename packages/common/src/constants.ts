@@ -11,6 +11,10 @@ export const EVENTS = {
     RESET: "game:reset",
     UPDATE_QUESTION: "game:updateQuestion",
     PLAYER_ANSWER: "game:playerAnswer",
+    // IQ : la question en cours ne prend plus de réponse (SCRUM-31).
+    QUESTION_CLOSED: "game:questionClosed",
+    // IQ (SCRUM-37) : quiz de séance terminé, en attente du suivant.
+    QUIZ_ENDED: "game:quizEnded",
   },
   PLAYER: {
     SUCCESS_RECONNECT: "player:successReconnect",
@@ -19,6 +23,8 @@ export const EVENTS = {
     RECONNECT: "player:reconnect",
     LEAVE: "player:leave",
     SELECTED_ANSWER: "player:selectedAnswer",
+    // IQ (CU 2.2) : inscrit à la séance, en attente du prochain quiz.
+    SEANCE_JOINED: "player:seanceJoined",
   },
   MANAGER: {
     SUCCESS_RECONNECT: "manager:successReconnect",
@@ -38,7 +44,26 @@ export const EVENTS = {
     // IQ : ouverture d'un quiz dans une séance (CU 2.1, figure 12).
     OPEN_QUIZ: "manager:openQuiz",
     QUIZ_OPENED: "manager:quizOpened",
+    // IQ : clôture anticipée de la question par l'enseignant (SCRUM-31).
+    CLOSE_QUESTION: "manager:closeQuestion",
+    // IQ (SCRUM-37) : fin du quiz de séance, retour à la présentation.
+    END_QUIZ: "manager:endQuiz",
+    QUIZ_ENDED: "manager:quizEnded",
   },
+} as const
+
+/** IQ (SCRUM-31) : pourquoi une question ne prend plus de réponse. */
+export const RAISONS_CLOTURE = {
+  TEMPS_ECOULE: "TEMPS_ECOULE",
+  ENSEIGNANT: "ENSEIGNANT",
+  TOUS_ONT_REPONDU: "TOUS_ONT_REPONDU",
+} as const
+
+/** IQ (SCRUM-33) : ce que le projecteur montre après une question (réglage du quiz). */
+export const MODES_AFFICHAGE = {
+  CLASSEMENT: "CLASSEMENT",
+  STATISTIQUES: "STATISTIQUES",
+  AUCUN: "AUCUN",
 } as const
 
 export const SESSION_ROLES = {
