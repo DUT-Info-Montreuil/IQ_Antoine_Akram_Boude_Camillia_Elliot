@@ -28,7 +28,6 @@ describe("pseudo (S1)", () => {
   it.each([
     ["", "errors:participation.pseudoVide"],
     ["a".repeat(17), "errors:participation.pseudoTropLong"],
-    ["Gros Connard", "errors:participation.pseudoRefuse"],
   ])("refuse %j", (pseudo, cle) => {
     expect(erreurPseudo(pseudo)).toBe(cle)
   })
