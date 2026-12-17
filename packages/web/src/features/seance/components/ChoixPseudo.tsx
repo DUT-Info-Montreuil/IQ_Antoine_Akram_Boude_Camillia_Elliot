@@ -1,8 +1,8 @@
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { StatusCodes } from "http-status-codes"
 import { Check, ChevronLeft } from "lucide-react"
-import { type SubmitEvent, useState } from "react"
+import { type SubmitEvent, useEffect, useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 import { PSEUDO_SEANCE } from "@razzia/common/validators/pseudo"
@@ -17,6 +17,7 @@ import {
   ErreurInscription,
   longueurPseudo,
   pseudoConserve,
+  pseudoDejaInscrit,
   rejoindreSeance,
 } from "@razzia/web/features/seance/etudiant"
 import { ApiError } from "@razzia/web/lib/api"
@@ -44,7 +45,12 @@ const ChoixPseudo = ({ acces, onRetour }: Props) => {
   const [refus, setRefus] = useState<ErreurInscription | null>(null)
   const { t } = useTranslation()
 
-  const { mutate: rejoindre, isPending } = useMutation({
+  const {
+    mutate: rejoindre,
+    isPending,
+    isIdle,
+    isError,
+  } = useMutation({
     mutationFn: (demande: string) => rejoindreSeance(acces.idSeance, demande),
     onSuccess: ({ ticket, pseudo: retenu, dejaInscrit }, demande) => {
       // Même session déjà inscrite : le pseudo d'origine est gardé, on le dit.
@@ -85,6 +91,25 @@ const ChoixPseudo = ({ acces, onRetour }: Props) => {
       }
     },
   })
+
+  // Reconnexion : la session est déjà inscrite, on rejoint sous son pseudo
+  // d'origine sans afficher le formulaire.
+  const { data: pseudoInscrit, isPending: verificationEnCours } = useQuery({
+    queryKey: ["seance", acces.idSeance, "moi"],
+    queryFn: () => pseudoDejaInscrit(acces.idSeance),
+    retry: false,
+    gcTime: 0,
+  })
+
+  useEffect(() => {
+    if (pseudoInscrit && isIdle) {
+      rejoindre(pseudoInscrit)
+    }
+  }, [pseudoInscrit, isIdle, rejoindre])
+
+  if (verificationEnCours || (pseudoInscrit && !isError)) {
+    return null
+  }
 
   const erreur = refus?.key ?? (touche ? erreurPseudo(pseudo) : null)
   const valide = touche && !erreur

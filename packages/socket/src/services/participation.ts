@@ -325,6 +325,43 @@ export const inscrire = async (
   }
 }
 
+/**
+ * GET /api/seances/{id}/participants/moi (SCRUM-26, reconnexion) : pseudo
+ * sous lequel la session est déjà inscrite à la séance, pour la rejoindre sans
+ * repasser par le choix du pseudo (S1). 404 si elle n'y est pas inscrite (ou
+ * si c'est l'enseignant), 404 ou 410 si la séance n'est plus ouverte.
+ */
+export const participationCourante = async (
+  idSeance: number,
+  session: { clientId: string; role: string },
+) => {
+  await seanceJoignable(idSeance)
+
+  const lignes =
+    session.role === SESSION_ROLES.PLAYER
+      ? await getDb()
+          .select({ pseudo: participation.pseudo })
+          .from(participation)
+          .innerJoin(
+            utilisateur,
+            eq(utilisateur.idUtilisateur, participation.idEtudiant),
+          )
+          .where(
+            and(
+              eq(participation.idSeance, idSeance),
+              eq(utilisateur.login, `razzia:${session.clientId}`),
+            ),
+          )
+      : []
+  const ligne = lignes.at(0)
+
+  if (!ligne) {
+    throw notFound("errors:reponse.nonInscrit")
+  }
+
+  return { pseudo: ligne.pseudo }
+}
+
 const refuser = (socket: Socket, cle: string) => {
   socket.emit(EVENTS.GAME.RESET, cle)
 }
